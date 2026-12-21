@@ -68,3 +68,29 @@ with tempfile.TemporaryDirectory() as directory:
         if abs(duration - expected[-1]) > 0.000002:
             raise SystemExit(f"{name} ends at {duration}, expected {expected[-1]}")
         print(f"Verified {name} preserves all 30 presentation times and final duration")
+
+    # MJPEG frames are independent. Damage one payload without disturbing
+    # the AVI index so the next frame can still be read at its original time.
+    source = root / "damaged.avi"
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+        "testsrc2=size=320x180:rate=10:duration=1", "-c:v", "mjpeg", str(source),
+    ], check=True)
+    packets = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "packet=pos,size",
+        "-of", "json", str(source),
+    ]))["packets"]
+    expected = timeline(source)
+    del expected[4]
+    with source.open("r+b") as video:
+        video.seek(int(packets[4]["pos"]))
+        video.write(bytes(int(packets[4]["size"])))
+    output = root / "recovered.mp4"
+    subprocess.run([
+        "cargo", "run", "--locked", "--release", "--", "--headless",
+        "--device", "cpu:0", "--source", str(source), "--output-filepath", str(output),
+    ], check=True)
+    actual = timeline(output)
+    if actual != expected:
+        raise SystemExit(f"Corrupt packet recovery expected {expected}, got {actual}")
+    print("Verified nine playable frames and the gap left by a corrupt packet")

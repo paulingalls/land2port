@@ -30,7 +30,7 @@ impl DetectedFrame {
         }
     }
 
-    fn crop_objects(&self, args: &Args) -> Vec<&usls::Hbb> {
+    pub(crate) fn crop_objects(&self, args: &Args) -> Vec<&usls::Hbb> {
         // A stationary poster must not set the area threshold for a real speaker.
         video_processor_utils::filter_small_relative_objects(
             self.objects.iter().collect(),
@@ -185,7 +185,7 @@ pub trait VideoProcessor {
                 let is_cut = detect_cuts && cut_detector.is_cut(&image)?;
                 let frame = DetectedFrame::new(image, detection, is_cut, args);
                 if args.object == "face" {
-                    for ready in still_faces.push(frame, args.use_stack_crop) {
+                    for ready in still_faces.push(frame, args) {
                         render(ready, &mut viewer)?;
                     }
                 } else {
@@ -267,7 +267,7 @@ mod tests {
                     .push(face.with_name("face").with_confidence(0.95));
             }
             let frame = DetectedFrame::new(image, detection, false, &args);
-            for ready in tracker.push(frame, args.use_stack_crop) {
+            for ready in tracker.push(frame, &args) {
                 let objects = ready.crop_objects(&args);
                 assert_eq!(objects.len(), 1);
                 assert_eq!(objects[0].xmin(), 500.);

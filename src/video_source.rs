@@ -202,22 +202,16 @@ fn decode(
             }
             Err(ffmpeg::Error::Other {
                 errno: ffmpeg::error::EAGAIN,
-            }) if !flushing => loop {
-                let mut packet = Packet::empty();
-                match packet.read(input) {
-                    Ok(()) if packet.stream() == index => {
-                        decoder.send_packet(&packet)?;
-                        break;
-                    }
-                    Ok(()) => continue,
-                    Err(ffmpeg::Error::Eof) => {
-                        decoder.send_eof()?;
-                        flushing = true;
-                        break;
-                    }
-                    Err(error) => return Err(error.into()),
+            }) if !flushing => {
+                if !feed_packet(
+                    index,
+                    |packet| packet.read(input),
+                    |packet| decoder.send_packet(packet),
+                )? {
+                    decoder.send_eof()?;
+                    flushing = true;
                 }
-            },
+            }
             Err(ffmpeg::Error::Eof) if flushing => break,
             Err(error) => return Err(error.into()),
         }
@@ -228,9 +222,49 @@ fn decode(
     Ok(())
 }
 
+// Returns false only at demuxer EOF, when the decoder needs flushing.
+fn feed_packet(
+    index: usize,
+    mut read: impl FnMut(&mut Packet) -> Result<(), ffmpeg::Error>,
+    mut send: impl FnMut(&Packet) -> Result<(), ffmpeg::Error>,
+) -> Result<bool, ffmpeg::Error> {
+    loop {
+        let mut packet = Packet::empty();
+        let result = match read(&mut packet) {
+            Ok(()) if packet.stream() == index => send(&packet),
+            Ok(()) => continue,
+            Err(ffmpeg::Error::Eof) => return Ok(false),
+            Err(error) => Err(error),
+        };
+        // A bad packet can be skipped. Retrying a latched I/O error can spin forever.
+        match result {
+            Err(ffmpeg::Error::InvalidData) => eprintln!("Skipping corrupt packet"),
+            other => return other.map(|()| true),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_corruption_skips_to_the_next_video_packet_without_masking_io_errors() {
+        use ffmpeg::Error::{Eof, Exit, InvalidData};
+        let mut packets = [Err(InvalidData), Ok(1), Ok(0), Ok(0), Err(Eof), Err(Exit)].into_iter();
+        let mut read = |packet: &mut Packet| {
+            packet.set_stream(packets.next().unwrap()?);
+            Ok(())
+        };
+        let mut sends = [Err(InvalidData), Ok(())].into_iter();
+        let mut send = |packet: &Packet| {
+            assert_eq!(packet.stream(), 0);
+            sends.next().unwrap()
+        };
+        assert_eq!(feed_packet(0, &mut read, &mut send), Ok(true));
+        assert_eq!(feed_packet(0, &mut read, &mut send), Ok(false));
+        assert_eq!(feed_packet(0, read, send), Err(Exit));
+    }
 
     #[test]
     fn missing_times_do_not_accumulate_rounding_error() {

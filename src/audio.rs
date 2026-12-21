@@ -54,8 +54,9 @@ pub fn extract_audio(
     video_origin: f64,
     duration: f64,
 ) -> Result<()> {
+    // Ignore millisecond timestamp jitter while preserving larger gaps.
     let filter = format!(
-        "asetpts=PTS-({video_origin:.12})/TB,atrim=start=0:end={duration},aresample=async=1:first_pts=0:min_hard_comp=0.001"
+        "asetpts=PTS-({video_origin:.12})/TB,atrim=start=0:end={duration},aresample=async=1:first_pts=0:min_hard_comp=0.02"
     );
     let status = Command::new("ffmpeg")
         .args([
@@ -318,6 +319,32 @@ mod tests {
             .position(|s| i16::from_le_bytes(*s).unsigned_abs() > 800)
             .unwrap();
         index as f64 / 48000.
+    }
+
+    #[test]
+    fn extraction_ignores_timestamp_jitter_but_preserves_audio_gaps() {
+        let dir = tempfile::tempdir().unwrap();
+        // The first tone starts at 500 ms. Shift the timestamps halfway through
+        // the leading silence by 2 ms (jitter) or 50 ms (a real gap).
+        for (samples, expected) in [(96, 0.5), (2400, 0.55)] {
+            let source = dir.path().join(format!("{samples}.nut"));
+            let audio = dir.path().join(format!("{samples}.mp4"));
+            ffmpeg(&[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=sample_rate=48000:duration=0.5",
+                "-af",
+                &format!(r"adelay=500:all=1,asetpts=PTS+{samples}*gte(T\,0.25)"),
+                "-c:a",
+                "pcm_s16le",
+                source.to_str().unwrap(),
+            ]);
+            let path = audio.to_str().unwrap();
+            extract_audio(source.to_str().unwrap(), path, 0., 1.2).unwrap();
+            let onset = tone_onset(path);
+            assert!((onset - expected).abs() < 0.001, "tone began at {onset}");
+        }
     }
 
     #[test]

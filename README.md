@@ -148,9 +148,9 @@ Use the `--object` param to select which type of object to detect. Current optio
 - **boat**: Detects boats
 
 ### 2. Crop Calculation
-With `--object face`, the crop prefers moving faces over faces whose boxes and pixels stay nearly unchanged for two seconds. The area threshold applies after this check, so a large stationary poster cannot hide a smaller moving speaker. A motionless person can still be excluded when others move. If all detected faces are still, the crop keeps them as candidates. Motion brings a face back immediately.
+With `--object face`, a listener can hold still next to a moving speaker and stay in the crop. The converter checks for stationary prints among faces smaller than a quarter of the largest face by area. Beyond the four largest faces, it also checks faces smaller than half the largest. If a dominant stationary print hides a smaller moving speaker under the area threshold, the converter can remove the print and apply the threshold again. A face that moves returns immediately. A fully motionless shot keeps its subjects.
 
-When `--use-stack-crop` is enabled and a shot opens with multiple faces, the converter can buffer up to two seconds of source frames. It excludes confirmed stationary faces from the opening crop too. At 1080p and 30 fps, the buffer can hold about 356 MiB of RGB data. It empties early if all the original faces move or disappear. A cut or the end of the video releases any unconfirmed frames in order.
+With `--use-stack-crop`, the converter can hold the opening of a shot while it checks for a stationary print. It buffers at most two seconds or 384 MiB of RGB frames, whichever comes first (16 frames at 3840×2160). At the memory limit, a shorter observation counts only if the candidate stayed still through the opening and another face moved. A cut or the end of the video releases unconfirmed frames in order. The memory limit applies to this buffer alone.
 
 Based on the number of detected objects, the tool calculates optimal crop areas:
 
@@ -177,6 +177,7 @@ To prevent jarring transitions, the tool implements intelligent smoothing:
 ### 4. Video Processing
 - Crops each frame according to the calculated areas
 - Maintains 9:16 aspect ratio for portrait output
+- Skips corrupt packets reported as invalid data during reading or submission to the video decoder. I/O errors stop conversion.
 - Preserves frame presentation times relative to the first frame, including uneven intervals and gaps. When timestamps are missing or go backwards, the converter uses the previous frame duration or the estimated frame rate.
 - Checks source frames for cuts before drawing annotations. Both smoothing modes start fresh at a cut. Buffered frames from the previous shot keep the previous crop.
 - Optionally preserves text elements using PaddleOCR model text detection:
@@ -215,7 +216,7 @@ The tool automatically selects the appropriate processor based on the object typ
 
 ### 7. Transcription
 When `--add-captions` is enabled:
-- Aligns the default audio track to the first displayed frame. Earlier audio is trimmed, late starts are padded with silence, and extraction stops at the end of the rendered video.
+- Aligns the default audio track to the first displayed frame. Earlier audio is trimmed, late starts are padded with silence, and extraction stops at the end of the rendered video. A 20 ms threshold for inserting or dropping samples avoids hard corrections for small timestamp fluctuations.
 - Compresses to MP3 format for transcription
 - Uses OpenAI Whisper to generate SRT captions
 - Burns captions without changing the video timeline and adds the aligned AAC audio track
