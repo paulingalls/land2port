@@ -661,9 +661,9 @@ dependencies = [
 
 [[package]]
 name = "ffmpeg-next"
-version = "9.0.0"
+version = "9.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6380599799e175191eb7ffe82c97f36a2a90a36cbc54c738a903e5287d7f516a"
+checksum = "041fc1d1e9e6f62e03f52d8a2b1cc138d799defbaf7a9d69ddde78c97fb06e97"
 dependencies = [
  "bitflags 2.13.0",
  "ffmpeg-sys-next",
@@ -672,9 +672,9 @@ dependencies = [
 
 [[package]]
 name = "ffmpeg-sys-next"
-version = "9.0.1"
+version = "9.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f932d8c1cede016c65d4f1435f323369c99c74df55143b18676aa10e7603f9"
+checksum = "226c264da7fce6bd034bfc0b20f87ce4ecc97b3294c407503557910c05e43588"
 dependencies = [
  "bindgen",
  "cc",
@@ -3299,7 +3299,7 @@ dependencies = [
 [[package]]
 name = "usls"
 version = "0.2.0-alpha.4"
-source = "git+https://github.com/paulingalls/usls?rev=8cca59e2d070a4d78b12f74555dbd031f9bbc475#8cca59e2d070a4d78b12f74555dbd031f9bbc475"
+source = "git+https://github.com/paulingalls/usls?rev=f27c85d38435518144172de65c5268f0965c84fa#f27c85d38435518144172de65c5268f0965c84fa"
 dependencies = [
  "ab_glyph",
  "aksr",
@@ -3386,9 +3386,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "video-rs"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa25096b140b3015e39eb6db66a9dfd0d326a6e3cf952d848f5997c0e9546e53"
+checksum = "ec1c32911234848c15f32694698934fcca9b620f4c4f1fbca2559eac2553d6b4"
 dependencies = [
  "ffmpeg-next",
  "ndarray 0.17.2",

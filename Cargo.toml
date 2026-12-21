@@ -8,7 +8,7 @@ anyhow = { version = "1" }
 argh = "0.1.13"
 # Upstream usls, pinned. Device features (coreml/cuda/tensorrt) are added
 # per-platform below so macOS doesn't pull the CUDA/TensorRT ORT providers.
-usls = { git = "https://github.com/paulingalls/usls", rev = "8cca59e2d070a4d78b12f74555dbd031f9bbc475", features = ["video", "viewer"] }
+usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d38435518144172de65c5268f0965c84fa", features = ["video", "viewer"] }
 image = "0.25"
 image-compare = "0.4.2"
 # SIMD-accelerated resize (AVX2 on x86, NEON on Apple Silicon) for the crop
@@ -21,10 +21,10 @@ ndarray = "0.16.1"
 slsl = { version = "0.0.5", features = ["rayon"] }
 # Used directly to encode the cropped output video to a deterministic path
 # (the new usls Viewer auto-generates output paths and offers no save-path API).
-video-rs = { version = "0.12.0", features = ["ndarray"] }
+video-rs = { version = "0.13.0", features = ["ndarray"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-usls = { git = "https://github.com/paulingalls/usls", rev = "8cca59e2d070a4d78b12f74555dbd031f9bbc475", features = ["coreml"] }
+usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d38435518144172de65c5268f0965c84fa", features = ["coreml"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-usls = { git = "https://github.com/paulingalls/usls", rev = "8cca59e2d070a4d78b12f74555dbd031f9bbc475", features = ["cuda", "tensorrt"] }
+usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d38435518144172de65c5268f0965c84fa", features = ["cuda", "tensorrt"] }
