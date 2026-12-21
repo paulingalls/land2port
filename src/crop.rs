@@ -485,6 +485,7 @@ pub fn calculate_three_heads_crop(
 
 /// Calculates crop area for four or more heads
 pub fn calculate_four_or_more_heads_crop(
+    use_stack_crop: bool,
     frame_width: f32,
     frame_height: f32,
     heads: &[&Hbb],
@@ -498,6 +499,38 @@ pub fn calculate_four_or_more_heads_crop(
             frame_width,
             frame_height,
         ));
+    }
+
+    if use_stack_crop && heads.len() == 4 {
+        let mut sorted = heads.to_vec();
+        sorted.sort_by(|a, b| a.cx().total_cmp(&b.cx()));
+        let left = calculate_bounding_box(&sorted[..2]);
+        let right = calculate_bounding_box(&sorted[2..]);
+
+        // Give each pair up to half the frame, without including the adjacent
+        // face. Widen a row when necessary to fit the pair at 9:8.
+        let row = |pair: &CropArea, start: f32, end: f32| {
+            let available = (end - start).min(frame_height * 9. / 8.);
+            let required = pair.width.max(pair.height * 9. / 8.);
+            if required > available {
+                return None;
+            }
+            let width = (frame_width / 2.).min(available).max(required);
+            let height = width * 8. / 9.;
+            let x = (center_x_of_bbox(pair) - width / 2.)
+                .max(start)
+                .min(end - width);
+            let y = (pair.y + (pair.height - height) / 2.)
+                .max(0.)
+                .min(frame_height - height);
+            Some(CropArea::new(x, y, width, height))
+        };
+        if left.x + left.width <= right.x
+            && let Some(top) = row(&left, 0., right.x)
+            && let Some(bottom) = row(&right, left.x + left.width, frame_width)
+        {
+            return CropResult::Stacked(top, bottom);
+        }
     }
 
     let head_areas: Vec<f32> = heads.iter().map(|h| h.area()).collect();
@@ -576,6 +609,7 @@ pub fn calculate_crop(
             heads,
         )),
         4.. => Ok(calculate_four_or_more_heads_crop(
+            use_stack_crop,
             frame_width,
             frame_height,
             heads,
@@ -1181,6 +1215,45 @@ mod tests {
     }
 
     #[test]
+    fn four_spread_faces_stack_in_horizontal_order_even_with_a_dominant_face() {
+        let a = Hbb::from_xyxy(20., 10., 140., 130.);
+        let b = Hbb::from_xyxy(650., 200., 740., 300.);
+        let c = Hbb::from_xyxy(890., 800., 990., 940.);
+        let d = Hbb::from_xyxy(1530., 840., 1720., 1070.);
+        let heads = [&d, &b, &a, &c];
+        let CropResult::Stacked(top, bottom) =
+            calculate_crop(true, false, 1920., 1080., &heads).unwrap()
+        else {
+            panic!("expected a pair per row");
+        };
+        for (row, pair) in [(&top, [&a, &b]), (&bottom, [&c, &d])] {
+            assert!((row.width / row.height - 9. / 8.).abs() < 0.001);
+            assert!(row.x >= 0. && row.x + row.width <= 1920.);
+            assert!(row.y >= 0. && row.y + row.height <= 1080.);
+            for face in pair {
+                assert!(row.x <= face.xmin() && row.x + row.width >= face.xmax());
+                assert!(row.y <= face.ymin() && row.y + row.height >= face.ymax());
+            }
+        }
+        assert!(top.x + top.width <= c.xmin() && bottom.x >= b.xmax());
+        assert_eq!(
+            calculate_crop(false, false, 1920., 1080., &heads).unwrap(),
+            calculate_single_head_crop(1920., 1080., &d)
+        );
+        let extra = Hbb::from_xyxy(1250., 400., 1350., 500.);
+        let middle = Hbb::from_xyxy(1050., 400., 1150., 500.);
+        for group in [
+            [&a, &b, &c, &d, &extra].as_slice(),
+            &[&b, &c, &extra, &middle],
+        ] {
+            assert!(matches!(
+                calculate_crop(true, false, 1920., 1080., group).unwrap(),
+                CropResult::Single(_)
+            ));
+        }
+    }
+
+    #[test]
     fn test_calculate_four_and_five_heads_crop_close() {
         let frame_width = 1920.0;
         let frame_height = 1080.0;
@@ -1191,7 +1264,7 @@ mod tests {
         let head3 = Hbb::from_cxcywh(frame_width / 2.0 + 100.0, frame_height / 2.0, 100.0, 100.0);
         let heads = vec![&head1, &head2, &head3];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -1234,7 +1307,7 @@ mod tests {
         let head3 = Hbb::from_cxcywh(1800.0, frame_height / 2.0, 100.0, 100.0);
         let heads = vec![&head1, &head2, &head3];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -1273,7 +1346,7 @@ mod tests {
             &head_right_bottom2,
         ];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -1305,7 +1378,7 @@ mod tests {
         let head3 = Hbb::from_cxcywh(1600.0, frame_height / 2.0, 100.0, 100.0);
         let heads = vec![&head1, &head2, &head3];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -1644,7 +1717,7 @@ mod tests {
         let head3 = Hbb::from_cxcywh(1800.0, frame_height / 2.0, 100.0, 100.0);
         let heads = vec![&head1, &head2, &head3];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -2058,7 +2131,7 @@ mod tests {
         let head6 = Hbb::from_cxcywh(frame_width / 2.0 + 100.0, frame_height / 2.0, 100.0, 100.0);
         let heads = vec![&head1, &head2, &head3, &head4, &head5, &head6];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -2105,7 +2178,7 @@ mod tests {
         let head6 = Hbb::from_cxcywh(frame_width / 2.0, frame_height / 2.0, 300.0, 300.0);
         let heads = vec![&head1, &head2, &head3, &head4, &head5, &head6];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -2141,7 +2214,7 @@ mod tests {
         let head6 = Hbb::from_cxcywh(frame_width / 2.0, frame_height / 2.0, 300.0, 300.0);
         let heads = vec![&head1, &head2, &head3, &head4, &head5, &head6];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {
@@ -2202,7 +2275,7 @@ mod tests {
             &head20, &head21,
         ];
 
-        let crop = calculate_four_or_more_heads_crop(frame_width, frame_height, &heads);
+        let crop = calculate_four_or_more_heads_crop(false, frame_width, frame_height, &heads);
 
         match crop {
             CropResult::Single(crop) => {

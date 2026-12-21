@@ -46,15 +46,32 @@ impl Default for CaptionStyle {
     }
 }
 
-/// Extracts audio from a video file using ffmpeg
-pub fn extract_audio(video_path: &str, output_path: &str) -> Result<()> {
+/// Align audio to the first displayed video frame. Materialize gaps as
+/// silence so the MP3 sent for transcription uses the same clock as playback.
+pub fn extract_audio(
+    video_path: &str,
+    output_path: &str,
+    video_origin: f64,
+    duration: f64,
+) -> Result<()> {
+    // Ignore millisecond timestamp jitter while preserving larger gaps.
+    let filter = format!(
+        "asetpts=PTS-({video_origin:.12})/TB,atrim=start=0:end={duration},aresample=async=1:first_pts=0:min_hard_comp=0.02"
+    );
     let status = Command::new("ffmpeg")
         .args([
+            "-v",
+            "error",
+            "-copyts",
             "-i",
             video_path,
-            "-vn", // Disable video
-            "-acodec",
-            "copy", // Copy audio stream without re-encoding
+            "-vn",
+            "-sn",
+            "-dn",
+            "-af",
+            &filter,
+            "-c:a",
+            "aac",
             output_path,
         ])
         .status()
@@ -152,12 +169,22 @@ pub fn burn_captions(
 
     println!("filter_str: {}", filter_str);
 
+    // Preserve timestamp gaps through the subtitle filter and keep the
+    // final track duration on the same presentation clock as the crop.
     let status = Command::new("ffmpeg")
         .args([
+            "-v",
+            "error",
             "-i",
             video_path,
             "-vf",
             &filter_str,
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base:v",
+            "demux",
+            "-bf",
+            "0",
             "-c:a",
             "copy", // Copy audio stream without re-encoding
             output_path,
@@ -172,23 +199,55 @@ pub fn burn_captions(
     Ok(())
 }
 
+pub fn video_duration(video_path: &str) -> Result<f64> {
+    let probe = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=duration",
+            "-of",
+            "csv=p=0",
+            video_path,
+        ])
+        .output()
+        .context("probing video duration")?;
+    anyhow::ensure!(
+        probe.status.success(),
+        "could not probe video: {}",
+        String::from_utf8_lossy(&probe.stderr)
+    );
+    let duration: f64 = std::str::from_utf8(&probe.stdout)?.trim().parse()?;
+    anyhow::ensure!(
+        duration.is_finite() && duration > 0.,
+        "invalid video duration: {duration}"
+    );
+    Ok(duration)
+}
+
 /// Combines a video file with an audio file into a new video file
 pub fn combine_video_audio(video_path: &str, audio_path: &str, output_path: &str) -> Result<()> {
+    // Limit only the audio input. With -shortest, an early audio EOF also
+    // discards video frames, including frames still queued for reordering.
+    let duration = video_duration(video_path)?.to_string();
     let status = Command::new("ffmpeg")
         .args([
+            "-v",
+            "error",
             "-i",
-            video_path, // Input video
+            video_path,
+            "-t",
+            &duration,
             "-i",
-            audio_path, // Input audio
-            "-c:v",
-            "copy", // Copy video stream without re-encoding
-            "-c:a",
-            "copy", // Copy audio stream without re-encoding
+            audio_path,
             "-map",
-            "0:v:0", // Use video from first input
+            "0:v:0",
             "-map",
-            "1:a:0",     // Use audio from second input
-            "-shortest", // End when shortest input ends
+            "1:a:0",
+            "-c",
+            "copy",
             output_path,
         ])
         .status()
@@ -207,6 +266,8 @@ pub fn compress_to_mp3(input_path: &str, output_path: &str) -> Result<()> {
         .args([
             "-i",
             input_path,
+            "-v",
+            "error",
             "-vn", // Disable video
             "-acodec",
             "libmp3lame", // Use MP3 codec
@@ -222,4 +283,242 @@ pub fn compress_to_mp3(input_path: &str, output_path: &str) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ffmpeg(args: &[&str]) {
+        let output = Command::new("ffmpeg")
+            .args(["-v", "error"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn tone_onset(path: &str) -> f64 {
+        let samples = Command::new("ffmpeg")
+            .args([
+                "-v", "error", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f",
+                "s16le", "-",
+            ])
+            .output()
+            .unwrap();
+        assert!(samples.status.success());
+        let index = samples
+            .stdout
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .position(|s| i16::from_le_bytes(*s).unsigned_abs() > 800)
+            .unwrap();
+        index as f64 / 48000.
+    }
+
+    #[test]
+    fn extraction_ignores_timestamp_jitter_but_preserves_audio_gaps() {
+        let dir = tempfile::tempdir().unwrap();
+        // The first tone starts at 500 ms. Shift the timestamps halfway through
+        // the leading silence by 2 ms (jitter) or 50 ms (a real gap).
+        for (samples, expected) in [(96, 0.5), (2400, 0.55)] {
+            let source = dir.path().join(format!("{samples}.nut"));
+            let audio = dir.path().join(format!("{samples}.mp4"));
+            ffmpeg(&[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=sample_rate=48000:duration=0.5",
+                "-af",
+                &format!(r"adelay=500:all=1,asetpts=PTS+{samples}*gte(T\,0.25)"),
+                "-c:a",
+                "pcm_s16le",
+                source.to_str().unwrap(),
+            ]);
+            let path = audio.to_str().unwrap();
+            extract_audio(source.to_str().unwrap(), path, 0., 1.2).unwrap();
+            let onset = tone_onset(path);
+            assert!((onset - expected).abs() < 0.001, "tone began at {onset}");
+        }
+    }
+
+    #[test]
+    fn extraction_uses_the_default_track_and_stops_with_the_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("tracks.mkv");
+        let audio = dir.path().join("audio.mp4");
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=48000:duration=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=48000:duration=2",
+            "-map",
+            "0:a",
+            "-map",
+            "1:a",
+            "-filter:a:1",
+            "adelay=250:all=1",
+            "-disposition:a:0",
+            "0",
+            "-disposition:a:1",
+            "default",
+            "-c:a",
+            "pcm_s16le",
+            source.to_str().unwrap(),
+        ]);
+        let path = audio.to_str().unwrap();
+        extract_audio(source.to_str().unwrap(), path, 0., 1.).unwrap();
+        assert!((tone_onset(path) - 0.25).abs() < 0.002);
+        let samples = Command::new("ffmpeg")
+            .args(["-v", "error", "-i", path, "-f", "s16le", "-"])
+            .output()
+            .unwrap();
+        assert!(samples.status.success());
+        assert!(samples.stdout.len().abs_diff(48000 * 2) < 2048);
+    }
+
+    #[test]
+    fn captions_preserve_frame_times_and_audio_offsets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+        let video = path("processed.mp4");
+        let srt = path("local.srt");
+        let burned = path("captioned.mp4");
+        std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:00,900\nSync\n").unwrap();
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=180x320:rate=10:duration=1",
+            "-vf",
+            r"setpts=PTS+3*gte(N\,5)+2*gte(N\,9)",
+            "-fps_mode",
+            "passthrough",
+            "-c:v",
+            "libx264",
+            "-bf",
+            "0",
+            &video,
+        ]);
+        burn_captions(&video, &srt, &burned, None).unwrap();
+        let times = |path: &str| {
+            let output = Command::new("ffprobe")
+                .args([
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "packet=pts_time,duration_time:stream=duration",
+                    "-of",
+                    "csv=p=0",
+                    path,
+                ])
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap()
+        };
+        assert_eq!(times(&burned), times(&video));
+        // The tone begins 500 ms into the audio. The source video starts at 2 s.
+        for (start, expected) in [(1.75, 0.25), (2.25, 0.75)] {
+            let source = path(&format!("source-{start}.mov"));
+            let audio = path(&format!("audio-{start}.mp4"));
+            let mp3 = path(&format!("transcript-{start}.mp3"));
+            let output = path(&format!("final-{start}.mp4"));
+            ffmpeg(&[
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=320x180:rate=10:duration=1.5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=sample_rate=48000:duration=1",
+                "-vf",
+                "setpts=PTS+2/TB",
+                "-af",
+                &format!("adelay=500:all=1,asetpts=PTS+{start}/TB"),
+                "-fps_mode",
+                "passthrough",
+                "-c:a",
+                "pcm_s16le",
+                &source,
+            ]);
+            let frames = crate::video_source::VideoSource::open(&source, 3).unwrap();
+            let origin = frames.next_batch().unwrap().unwrap().origin.unwrap() as f64
+                * f64::from(frames.time_base);
+            assert_eq!(origin, 2.);
+            extract_audio(&source, &audio, origin, video_duration(&video).unwrap()).unwrap();
+            compress_to_mp3(&audio, &mp3).unwrap();
+            combine_video_audio(&burned, &audio, &output).unwrap();
+            assert_eq!(times(&output), times(&video));
+            for file in [&mp3, &output] {
+                let actual = tone_onset(file);
+                assert!(
+                    (actual - expected).abs() < 0.002,
+                    "{file} tone at {actual}, expected {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn audio_mux_keeps_all_video_frames_and_limits_long_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+        let generate = |source: &str, output: &str| {
+            assert!(
+                Command::new("ffmpeg")
+                    .args(["-v", "error", "-f", "lavfi", "-i", source, output])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        let video = path("video.mp4");
+        generate("testsrc2=size=180x320:rate=12:duration=1", &video);
+        for length in ["0.25", "1", "2"] {
+            let audio = path(&format!("{length}.m4a"));
+            let output = path(&format!("{length}.mp4"));
+            generate(&format!("sine=sample_rate=48000:duration={length}"), &audio);
+            combine_video_audio(&video, &audio, &output).unwrap();
+            let probe = Command::new("ffprobe")
+                .args([
+                    "-v",
+                    "error",
+                    "-count_frames",
+                    "-show_entries",
+                    "stream=duration,nb_read_frames",
+                    "-of",
+                    "csv=p=0",
+                    &output,
+                ])
+                .output()
+                .unwrap();
+            assert!(probe.status.success());
+            let streams = String::from_utf8(probe.stdout).unwrap();
+            let mut streams = streams.lines();
+            assert_eq!(streams.next(), Some("1.000000,12"), "audio length {length}");
+            let duration: f64 = streams
+                .next()
+                .unwrap()
+                .split(',')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            // Stream copy can retain the final AAC packet across the video boundary.
+            assert!((duration - length.parse::<f64>().unwrap().min(1.)).abs() <= 1024. / 48000.);
+        }
+    }
 }

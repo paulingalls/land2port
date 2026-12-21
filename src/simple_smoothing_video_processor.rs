@@ -25,12 +25,15 @@ impl VideoProcessor for SimpleSmoothingVideoProcessor {
         &mut self,
         img: &usls::Image,
         latest_crop: &crop::CropResult,
-        _objects: &[&usls::Hbb],
+        _object_count: usize,
+        is_cut: bool,
         args: &Args,
         viewer: &mut VideoSink,
         _smooth_duration_frames: usize,
     ) -> Result<()> {
-        // Compare with previous crop if it exists
+        if is_cut {
+            self.previous_crop = None;
+        }
         let crop_result = if let Some(prev_crop) = &self.previous_crop {
             let is_latest_crop_similar = crop::is_crop_similar(
                 latest_crop,

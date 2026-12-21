@@ -1482,6 +1482,7 @@ dependencies = [
  "ndarray 0.16.1",
  "openai-api-rs",
  "slsl",
+ "tempfile",
  "tokio",
  "usls",
  "video-rs",

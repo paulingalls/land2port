@@ -1,7 +1,6 @@
 use crate::cli::Args;
 use crate::crop;
 use crate::history;
-use crate::image::CutDetector;
 use crate::video_processor::VideoProcessor;
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
@@ -11,20 +10,16 @@ use anyhow::Result;
 pub struct HistorySmoothingVideoProcessor {
     previous_crop: Option<crop::CropResult>,
     previous_object_count: usize,
-    last_image: Option<usls::Image>,
     history: history::CropHistory,
-    cut_detector: CutDetector,
 }
 
 impl HistorySmoothingVideoProcessor {
     /// Creates a new video processor
-    pub fn new(args: &Args) -> Self {
+    pub fn new() -> Self {
         Self {
             previous_crop: None,
             previous_object_count: 0,
-            last_image: None,
             history: history::CropHistory::new(),
-            cut_detector: CutDetector::new(args.cut_similarity, args.cut_start),
         }
     }
 
@@ -45,7 +40,7 @@ impl HistorySmoothingVideoProcessor {
         let prev_crop = self.previous_crop.as_ref().unwrap();
 
         let crop_to_use = if use_crop_selection {
-            if interpolation_length < smooth_duration_frames/4 {
+            if interpolation_length < smooth_duration_frames / 4 {
                 prev_crop
             } else if crop::crop_types_different(prev_crop, change_crop) {
                 if !crop::crop_types_different(prev_crop, latest_crop) {
@@ -96,13 +91,17 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
         &mut self,
         img: &usls::Image,
         latest_crop: &crop::CropResult,
-        objects: &[&usls::Hbb],
+        current_object_count: usize,
+        is_cut: bool,
         args: &Args,
         viewer: &mut VideoSink,
         smooth_duration_frames: usize,
     ) -> Result<()> {
-        let current_object_count = objects.len();
-        // Compare with previous crop if it exists
+        if is_cut {
+            video_processor_utils::debug_println(format_args!("is_cut"));
+            self.finalize_processing(args, viewer)?;
+            self.previous_crop = None;
+        }
         let mut object_count = current_object_count;
         let crop_result: Option<crop::CropResult> = if let Some(prev_crop) = &self.previous_crop {
             let is_same_class =
@@ -113,29 +112,7 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
                 img.width() as f32,
                 args.smooth_percentage,
             );
-            let is_cut = if let Some(ref last_image) = self.last_image {
-                self.cut_detector.is_cut(last_image, img)?
-            } else {
-                true
-            };
-
-            if is_cut {
-                video_processor_utils::debug_println(format_args!("is_cut"));
-                if !self.history.is_empty() {
-                    let change_crop = self.history.peek_front().unwrap().crop.clone();
-                    self.process_history_with_interpolation(
-                        &change_crop,
-                        latest_crop,
-                        self.history.len(),
-                        true, // use crop selection logic
-                        smooth_duration_frames,
-                        viewer,
-                        args.headless,
-                    )?;
-                }
-                object_count = current_object_count;
-                Some(latest_crop.clone())
-            } else if is_same_class && is_latest_crop_similar {
+            if is_same_class && is_latest_crop_similar {
                 video_processor_utils::debug_println(format_args!(
                     "is_same_class && is_latest_crop_similar"
                 ));
@@ -225,7 +202,6 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             Some(latest_crop.clone())
         };
 
-        self.last_image = Some(img.clone());
         if let Some(crop_result) = crop_result {
             self.previous_crop = Some(crop_result.clone());
             self.previous_object_count = object_count;
