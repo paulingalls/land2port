@@ -1,37 +1,157 @@
 use crate::metrics;
+use crate::video_source::Timing;
 use anyhow::{Context, Result};
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::Instant;
 use usls::{Image, Key, Viewer};
-use video_rs::{Encoder, Frame, Time, encode::Settings};
+use video_rs::ffmpeg::{
+    self, Packet, Rational, codec, encoder, format, frame, picture, software::scaling,
+};
 
 /// One encode request: the cropped frame's RGB24 bytes plus its dimensions.
 struct EncodeMsg {
     w: usize,
     h: usize,
     data: Vec<u8>,
+    timing: Timing,
 }
 
-/// Sink for processed frames.
-///
-/// Wraps a usls [`Viewer`] (for the optional preview window) and a video-rs
-/// [`Encoder`] (for writing the cropped output to a deterministic path). The
-/// usls `Viewer` auto-generates output paths and exposes no save-path API, so
-/// we drive the encoder ourselves to keep writing to the path `main.rs` expects.
-///
-/// Encoding runs on a dedicated thread fed by a bounded FIFO channel, so the
-/// H.264 encode overlaps the crop-render and detection work on the main thread
-/// instead of running serially after each frame. Output is byte-identical to an
-/// inline encode: the channel is FIFO and single-consumer, so frames are encoded
-/// in exactly the order produced, with the same per-frame timestamps.
-///
-/// The `video-rs` `Encoder` wraps non-`Send` ffmpeg state, so it is constructed
-/// and owned entirely inside the encoder thread — only plain frame bytes (which
-/// are `Send`) cross the channel.
+// video-rs's high-level encoder does not expose packet duration. MP4 needs
+// the last sample's duration even though there is no next timestamp.
+struct Encoder {
+    output: format::context::Output,
+    codec: encoder::Video,
+    stream_time_base: Rational,
+    scaler: scaling::Context,
+    rgb: frame::Video,
+    frame_index: usize,
+    pending: VecDeque<Timing>,
+}
+
+impl Encoder {
+    fn new(
+        path: &std::path::Path,
+        w: u32,
+        h: u32,
+        rate: Rational,
+        time_base: Rational,
+    ) -> Result<Self> {
+        use format::Pixel::{RGB24, YUV420P};
+
+        let mut output = format::output(path)?;
+        let h264 = encoder::find_by_name("libx264")
+            .or_else(|| encoder::find(codec::Id::H264))
+            .context("no H.264 encoder available")?;
+        let mut video = codec::Context::new_with_codec(h264).encoder().video()?;
+        video.set_width(w);
+        video.set_height(h);
+        video.set_format(YUV420P);
+        video.set_frame_rate(Some(rate));
+        video.set_time_base(time_base);
+        // MP4 derives track length from decode times. Reordering can hide
+        // a gap near EOF and make players stop before the last presentation.
+        video.set_max_b_frames(0);
+        if output
+            .format()
+            .flags()
+            .contains(format::Flags::GLOBAL_HEADER)
+        {
+            video.set_flags(codec::Flags::GLOBAL_HEADER);
+        }
+        let codec = video.open()?;
+        let mut stream = output.add_stream(h264)?;
+        stream.set_parameters(&codec);
+        stream.set_time_base(codec.time_base());
+        stream.set_avg_frame_rate(rate);
+        output.write_header()?;
+        // The muxer can change the stream time base when writing the header.
+        let stream_time_base = output
+            .stream(0)
+            .context("missing output stream")?
+            .time_base();
+        Ok(Self {
+            output,
+            codec,
+            stream_time_base,
+            scaler: scaling::Context::get(RGB24, w, h, YUV420P, w, h, scaling::Flags::empty())?,
+            rgb: frame::Video::new(RGB24, w, h),
+            frame_index: 0,
+            pending: VecDeque::new(),
+        })
+    }
+
+    fn encode(&mut self, msg: EncodeMsg) -> Result<()> {
+        anyhow::ensure!(
+            (msg.w, msg.h) == (self.rgb.width() as usize, self.rgb.height() as usize),
+            "output dimensions changed during encoding"
+        );
+        let stride = self.rgb.stride(0);
+        let row_bytes = msg.w * 3;
+        for (dst, src) in self
+            .rgb
+            .data_mut(0)
+            .chunks_mut(stride)
+            .zip(msg.data.chunks_exact(row_bytes))
+        {
+            dst[..row_bytes].copy_from_slice(src);
+        }
+        let mut yuv = frame::Video::empty();
+        self.scaler.run(&self.rgb, &mut yuv)?;
+        yuv.set_pts(Some(msg.timing.pts));
+        self.pending.push_back(msg.timing);
+        yuv.set_kind(if self.frame_index.is_multiple_of(12) {
+            picture::Type::I
+        } else {
+            picture::Type::None
+        });
+        self.codec.send_frame(&yuv)?;
+        self.frame_index += 1;
+        self.drain(false)
+    }
+
+    fn drain(&mut self, flushing: bool) -> Result<()> {
+        let mut packet = Packet::empty();
+        loop {
+            match self.codec.receive_packet(&mut packet) {
+                Ok(()) => {
+                    packet.set_stream(0);
+                    let timing = self
+                        .pending
+                        .pop_front()
+                        .context("unexpected encoded frame")?;
+                    anyhow::ensure!(
+                        packet.pts() == Some(timing.pts),
+                        "encoder changed presentation time"
+                    );
+                    packet.set_duration(timing.duration);
+                    packet.rescale_ts(self.codec.time_base(), self.stream_time_base);
+                    packet.write_interleaved(&mut self.output)?;
+                }
+                Err(ffmpeg::Error::Other {
+                    errno: ffmpeg::error::EAGAIN,
+                }) if !flushing => return Ok(()),
+                Err(ffmpeg::Error::Eof) if flushing => return Ok(()),
+                Err(err) => return Err(err.into()),
+            }
+        }
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        self.codec.send_eof()?;
+        self.drain(true)?;
+        anyhow::ensure!(self.pending.is_empty(), "encoder lost frames");
+        self.output.write_trailer()?;
+        Ok(())
+    }
+}
+
+/// Preview stays on the main thread. A bounded FIFO lets encoding overlap
+/// detection while keeping all FFmpeg state on the worker thread.
 pub struct VideoSink {
+    times: VecDeque<Timing>,
     viewer: Viewer<'static>,
     tx: Option<SyncSender<EncodeMsg>>,
     handle: Option<JoinHandle<Result<()>>>,
@@ -39,8 +159,7 @@ pub struct VideoSink {
 }
 
 impl VideoSink {
-    /// Creates a sink that encodes to `saveout` at the given frames-per-second.
-    pub fn new(saveout: impl Into<PathBuf>, fps: f64) -> Self {
+    pub fn new(saveout: impl Into<PathBuf>, rate: Rational, time_base: Rational) -> Self {
         let saveout = saveout.into();
         // Bounded so a slow encoder applies backpressure rather than letting
         // in-flight frames (each ~6 MB at 1080x1920) grow unbounded in RAM.
@@ -48,27 +167,20 @@ impl VideoSink {
 
         let handle = std::thread::spawn(move || -> Result<()> {
             let mut encoder: Option<Encoder> = None;
-            let mut frame_index: usize = 0;
 
             while let Ok(msg) = rx.recv() {
                 let start = Instant::now();
                 if encoder.is_none() {
-                    // The encoder is created lazily from the first frame's
-                    // dimensions, mirroring how the usls `Viewer` initializes
-                    // encoding.
-                    let settings = Settings::preset_h264_yuv420p(msg.w, msg.h, false);
                     encoder = Some(
-                        Encoder::new(saveout.clone(), settings).context("creating video encoder")?,
+                        Encoder::new(&saveout, msg.w as u32, msg.h as u32, rate, time_base)
+                            .context("creating video encoder")?,
                     );
                 }
-                let enc = encoder.as_mut().expect("encoder initialized above");
-                let frame = Frame::from_shape_vec((msg.h, msg.w, 3), msg.data)
-                    .context("building encoder frame")?;
-                // Output frame timing is derived from a monotonic frame counter
-                // at the source fps, matching the old `Viewer::with_fps`.
-                let timestamp = Time::from_secs_f64(frame_index as f64 / fps);
-                enc.encode(&frame, timestamp).context("encoding video frame")?;
-                frame_index += 1;
+                encoder
+                    .as_mut()
+                    .unwrap()
+                    .encode(msg)
+                    .context("encoding video frame")?;
                 metrics::record("encode_write", start.elapsed());
                 metrics::inc("frames_written", 1);
             }
@@ -84,11 +196,18 @@ impl VideoSink {
         });
 
         Self {
+            times: VecDeque::new(),
             viewer: Viewer::default().with_window_scale(0.5),
             tx: Some(tx),
             handle: Some(handle),
             frame_index: 0,
         }
+    }
+
+    // Both smoothing and face tracking delay frames but preserve order.
+    // Keep the clock independent of image copies made by overlays and crops.
+    pub fn queue_times(&mut self, times: Vec<Timing>) {
+        self.times.extend(times);
     }
 
     /// Polls the preview window for a key press.
@@ -119,11 +238,15 @@ impl VideoSink {
         let (w, h) = (rgb.width() as usize, rgb.height() as usize);
         let data = rgb.into_raw();
 
+        let timing = self
+            .times
+            .pop_front()
+            .context("missing source frame timestamp")?;
         let sent = self
             .tx
             .as_ref()
             .expect("write_frame after finalize")
-            .send(EncodeMsg { w, h, data });
+            .send(EncodeMsg { w, h, data, timing });
         if sent.is_err() {
             // The receiver was dropped, i.e. the encoder thread exited (almost
             // always with an error). Join it to surface the real cause rather
@@ -156,6 +279,7 @@ impl VideoSink {
                 .join()
                 .map_err(|_| anyhow::anyhow!("encoder thread panicked"))??;
         }
+        anyhow::ensure!(self.times.is_empty(), "source frames were not rendered");
         Ok(())
     }
 }
@@ -180,110 +304,15 @@ impl Drop for VideoSink {
     }
 }
 
-const DEFAULT_FPS: f64 = 30.0;
-const MIN_FPS: f64 = 1.0;
-const MAX_FPS: f64 = 240.0;
-
-/// Parses an ffprobe frame-rate field into fps. The field is a rational like
-/// `"30000/1001"` or `"30/1"`, occasionally a bare number, and `"0/0"` when the
-/// stream doesn't report one. Returns `None` for anything unparseable or zero.
-pub fn parse_frame_rate(text: &str) -> Option<f64> {
-    let text = text.trim();
-    if let Some((num, den)) = text.split_once('/') {
-        let num: f64 = num.trim().parse().ok()?;
-        let den: f64 = den.trim().parse().ok()?;
-        if num == 0.0 || den == 0.0 {
-            return None;
-        }
-        Some(num / den)
-    } else {
-        let fps: f64 = text.parse().ok()?;
-        (fps != 0.0).then_some(fps)
-    }
-}
-
 /// Snaps a dimension down to the nearest even number (minimum 2), as required by
 /// H.264 yuv420p, which mandates even width and height.
 pub fn make_even(dim: u32) -> u32 {
     (dim & !1).max(2)
 }
 
-/// Reads the average frame rate of `source` via `ffprobe`, falling back to 30
-/// fps (with a warning) if it can't be determined. The new usls `DataLoader`
-/// no longer exposes the source frame rate, so we probe it here. The result is
-/// clamped to a sane range, since fps drives both output timing and smoothing.
-pub fn probe_fps(source: &str) -> f64 {
-    let output = Command::new("ffprobe")
-        .args([
-            "-v",
-            "0",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "stream=avg_frame_rate",
-            "-of",
-            "csv=p=0",
-        ])
-        .arg(source)
-        .output();
-
-    let output = match output {
-        Ok(output) if output.status.success() => output,
-        Ok(output) => {
-            eprintln!(
-                "warning: ffprobe exited with {} for {source:?}; defaulting to {DEFAULT_FPS} fps",
-                output.status
-            );
-            return DEFAULT_FPS;
-        }
-        Err(err) => {
-            eprintln!(
-                "warning: could not run ffprobe ({err}) for {source:?}; defaulting to {DEFAULT_FPS} fps"
-            );
-            return DEFAULT_FPS;
-        }
-    };
-
-    let text = String::from_utf8_lossy(&output.stdout);
-    match parse_frame_rate(&text) {
-        Some(fps) => fps.clamp(MIN_FPS, MAX_FPS),
-        None => {
-            eprintln!(
-                "warning: could not parse frame rate from ffprobe output {:?} for {source:?}; defaulting to {DEFAULT_FPS} fps",
-                text.trim()
-            );
-            DEFAULT_FPS
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_parse_frame_rate_rational() {
-        assert!((parse_frame_rate("30000/1001").unwrap() - 29.97).abs() < 0.01);
-        assert!((parse_frame_rate("24000/1001").unwrap() - 23.976).abs() < 0.01);
-        assert_eq!(parse_frame_rate("25/1"), Some(25.0));
-        assert_eq!(parse_frame_rate("30/1"), Some(30.0));
-    }
-
-    #[test]
-    fn test_parse_frame_rate_bare_and_whitespace() {
-        assert_eq!(parse_frame_rate("25"), Some(25.0));
-        assert_eq!(parse_frame_rate("  60/1\n"), Some(60.0));
-    }
-
-    #[test]
-    fn test_parse_frame_rate_invalid() {
-        assert_eq!(parse_frame_rate("0/0"), None);
-        assert_eq!(parse_frame_rate("30/0"), None);
-        assert_eq!(parse_frame_rate("0/1"), None);
-        assert_eq!(parse_frame_rate(""), None);
-        assert_eq!(parse_frame_rate("garbage"), None);
-        assert_eq!(parse_frame_rate("abc/def"), None);
-    }
 
     #[test]
     fn test_make_even() {

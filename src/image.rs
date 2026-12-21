@@ -2,9 +2,9 @@ use crate::crop::CropResult;
 use crate::video_processor_utils;
 use crate::video_sink::make_even;
 use anyhow::{Context, Result};
-use fast_image_resize::images::Image as FirImage;
+use fast_image_resize::images::{Image as FirImage, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
-use image::{RgbImage, imageops::resize};
+use image::RgbImage;
 use usls::Image;
 
 /// SIMD-accelerated RGB resize via fast_image_resize, using the CatmullRom
@@ -29,111 +29,114 @@ fn fir_resize(src: RgbImage, dst_w: u32, dst_h: u32) -> Result<RgbImage> {
         .context("rebuilding RgbImage from resized buffer")
 }
 
-/// Width to which frames are downscaled before the cut-detection similarity
-/// comparison. The full-resolution hybrid compare dominated per-frame runtime;
-/// scene-cut detection is effectively scale-stable, so comparing small frames
-/// is an order of magnitude cheaper with negligible quality loss. Frames
-/// already narrower than this are left untouched. 160px keeps scene-cut
-/// detection reliable while keeping the hybrid-compare pixel count tiny.
 const CUT_DETECT_WIDTH: u32 = 160;
 
-/// Downscales a frame to the given dimensions for cut detection, using a fast
-/// (bilinear) filter. Resizes directly from the inner RgbImage buffer (Image
-/// derefs to RgbImage) so the full-resolution frame is never cloned. Returns a
-/// clone of the inner buffer when it already matches the target size (e.g. tiny
-/// test images).
-fn downscale_for_cut(img: &Image, target_w: u32, target_h: u32) -> RgbImage {
-    let src = &img.image;
-    if src.width() == target_w && src.height() == target_h {
-        src.clone()
-    } else {
-        resize(src, target_w, target_h, image::imageops::FilterType::Triangle)
+fn downscale_for_cut(src: &RgbImage, resizer: &mut Resizer) -> Result<RgbImage> {
+    let (w, h) = src.dimensions();
+    if w <= CUT_DETECT_WIDTH {
+        return Ok(src.clone());
     }
+    let target_h = (CUT_DETECT_WIDTH as f32 * h as f32 / w as f32)
+        .round()
+        .max(1.) as u32;
+    let src = ImageRef::new(w, h, src.as_raw(), PixelType::U8x3)?;
+    let mut dst = FirImage::new(CUT_DETECT_WIDTH, target_h, PixelType::U8x3);
+    resizer.resize(
+        &src,
+        &mut dst,
+        &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear)),
+    )?;
+    RgbImage::from_raw(CUT_DETECT_WIDTH, target_h, dst.into_vec())
+        .context("building cut detection thumbnail")
+}
+
+// Test only suspected cuts. During a pan, a single translation aligns much
+// of the image. Compare the same interior samples for every displacement.
+fn is_pan(previous: &RgbImage, current: &RgbImage) -> bool {
+    let (w, h) = previous.dimensions();
+    let (mx, my) = (w / 8, h / 8);
+    let error = |left: u32, top: u32| {
+        let mut total = 0u64;
+        for y in (0..h - 2 * my).step_by(4) {
+            for x in (0..w - 2 * mx).step_by(4) {
+                let a = previous.get_pixel(x + mx, y + my);
+                let b = current.get_pixel(x + left, y + top);
+                for c in 0..3 {
+                    total += u64::from(a[c].abs_diff(b[c]));
+                }
+            }
+        }
+        total
+    };
+    let unshifted = error(mx, my);
+    (0..=2 * my).any(|y| (0..=2 * mx).any(|x| 3 * error(x, y) < unshifted))
 }
 
 /// Stateful cut detector that maintains previous similarity scores
 pub struct CutDetector {
-    pub previous_score: Option<f64>,
+    resizer: Resizer,
+    previous_score: Option<f64>,
+    after_stable_cut: bool,
     similarity_threshold: f64,
     previous_similarity_threshold: f64,
-    /// Downscaled buffer of the previous frame (image2 of the prior call),
-    /// reused as image1 of the next call so each frame is converted and
-    /// downscaled only once instead of twice.
     prev_small: Option<RgbImage>,
 }
 
 impl CutDetector {
-    /// Creates a new cut detector with configurable thresholds
-    ///
-    /// # Arguments
-    /// * `similarity_threshold` - The threshold below which a cut is detected (default: 0.15)
-    /// * `previous_similarity_threshold` - The threshold above which the previous score must be to consider a cut (default: 0.7)
     pub fn new(similarity_threshold: f64, previous_similarity_threshold: f64) -> Self {
         Self {
+            resizer: Resizer::new(),
             previous_score: None,
+            after_stable_cut: false,
             similarity_threshold,
             previous_similarity_threshold,
             prev_small: None,
         }
     }
 
-    /// Determines if there is a cut between two images by comparing their similarity
-    /// with the previous score to avoid false positives
-    ///
-    /// # Arguments
-    /// * `image1` - The first image to compare
-    /// * `image2` - The second image to compare
-    ///
-    /// # Returns
-    /// `true` if the similarity is less than similarity_threshold AND previous_score is greater than previous_similarity_threshold,
-    /// `false` otherwise
-    pub fn is_cut(&mut self, image1: &Image, image2: &Image) -> Result<bool> {
-        let similarity = crate::metrics::time("cut_detect", || -> Result<_> {
-            // Downscale both frames before comparing. The full-resolution hybrid
-            // compare dominated per-frame runtime; cut detection is scale-stable,
-            // so this is far cheaper at near-identical accuracy.
-            let w = image2.width().max(1);
-            let h = image2.height().max(1);
-            let target_w = CUT_DETECT_WIDTH.min(w);
-            let target_h = (((target_w as f32) * (h as f32 / w as f32)).round() as u32).max(1);
-
-            // Reuse the previous frame's downscaled buffer when its size still
-            // matches (is_cut is always called with the prior frame as image1),
-            // so only the new frame is converted + downscaled each call.
-            let small1 = match self.prev_small.take() {
-                Some(prev) if prev.width() == target_w && prev.height() == target_h => prev,
-                _ => downscale_for_cut(image1, target_w, target_h),
+    /// Compare consecutive source frames, keeping only a thumbnail between calls.
+    pub fn is_cut(&mut self, image: &Image) -> Result<bool> {
+        crate::metrics::time("cut_detect", || {
+            let current = downscale_for_cut(&image.image, &mut self.resizer)?;
+            let Some(previous) = self.prev_small.take() else {
+                self.prev_small = Some(current);
+                return Ok(false);
             };
-            let small2 = downscale_for_cut(image2, target_w, target_h);
-
-            // Use rgb_hybrid_compare to get the similarity score
-            let score = image_compare::rgb_hybrid_compare(&small1, &small2)?;
-            self.prev_small = Some(small2);
-            Ok(score)
-        })?;
-        let current_score = similarity.score;
-
-        video_processor_utils::debug_println(format_args!("similarity: {:?}", current_score));
-
-        let always_cut_threshold = 0.15;
-        // Check if this is a cut based on new logic
-        let is_cut = match self.previous_score {
-            Some(prev_score) => {
-                // Only consider it a cut if current score is low AND previous score was high
-                current_score < always_cut_threshold
-                    || (current_score < self.similarity_threshold
-                        && prev_score > self.previous_similarity_threshold)
+            let same_size = previous.dimensions() == current.dimensions();
+            let score = if same_size {
+                image_compare::rgb_hybrid_compare(&previous, &current)?.score
+            } else {
+                0.0
+            };
+            video_processor_utils::debug_println(format_args!("similarity: {score:?}"));
+            let mut cut = self.record_score(score);
+            if cut && same_size && is_pan(&previous, &current) {
+                self.after_stable_cut = false;
+                cut = false;
             }
-            None => {
-                // First comparison, use simple threshold
-                current_score < always_cut_threshold || current_score < self.similarity_threshold
-            }
-        };
+            self.prev_small = Some(current);
+            Ok(cut)
+        })
+    }
 
-        // Update previous score for next comparison
+    fn record_score(&mut self, current_score: f64) -> bool {
+        // A moving foreground can keep similarity low for several frames.
+        // During motion, require a sudden drop as well as a low absolute score.
+        const HARD_CUT: f64 = 0.15;
+        let stable = self
+            .previous_score
+            .is_some_and(|prev| prev > self.previous_similarity_threshold);
+        let abrupt = current_score < HARD_CUT
+            && self
+                .previous_score
+                .is_none_or(|prev| current_score < prev * 0.5);
+        // Allow a one-frame insert after a stable shot. Keeping every score
+        // prevents a run of motion from rearming this exception indefinitely.
+        let is_cut = abrupt
+            || (current_score < self.similarity_threshold && (stable || self.after_stable_cut));
+        self.after_stable_cut = stable && is_cut;
         self.previous_score = Some(current_score);
-
-        Ok(is_cut)
+        is_cut
     }
 }
 
@@ -223,12 +226,24 @@ pub fn create_cropped_image(
             // 3. Stacking them vertically to create the final 9:16 image
 
             // Crop both areas from the source image (rects clamped to bounds)
-            let (x1, y1, w1, h1) =
-                clamp_crop_rect(crop1.x, crop1.y, crop1.width, crop1.height, frame_w, frame_h);
+            let (x1, y1, w1, h1) = clamp_crop_rect(
+                crop1.x,
+                crop1.y,
+                crop1.width,
+                crop1.height,
+                frame_w,
+                frame_h,
+            );
             let crop1_img = image::imageops::crop_imm(src, x1, y1, w1, h1).to_image();
 
-            let (x2, y2, w2, h2) =
-                clamp_crop_rect(crop2.x, crop2.y, crop2.width, crop2.height, frame_w, frame_h);
+            let (x2, y2, w2, h2) = clamp_crop_rect(
+                crop2.x,
+                crop2.y,
+                crop2.width,
+                crop2.height,
+                frame_w,
+                frame_h,
+            );
             let crop2_img = image::imageops::crop_imm(src, x2, y2, w2, h2).to_image();
 
             // Calculate the target 9:16 aspect ratio height
@@ -356,9 +371,15 @@ mod tests {
     #[test]
     fn test_clamp_crop_rect_degenerate_is_at_least_one_pixel() {
         // Zero-size box becomes a 1x1 region rather than a panic/empty crop.
-        assert_eq!(clamp_crop_rect(100.0, 100.0, 0.0, 0.0, 1920, 1080), (100, 100, 1, 1));
+        assert_eq!(
+            clamp_crop_rect(100.0, 100.0, 0.0, 0.0, 1920, 1080),
+            (100, 100, 1, 1)
+        );
         // Origin far beyond the frame still yields a valid 1x1 region in-bounds.
-        assert_eq!(clamp_crop_rect(5000.0, 5000.0, 100.0, 100.0, 1920, 1080), (1919, 1079, 1, 1));
+        assert_eq!(
+            clamp_crop_rect(5000.0, 5000.0, 100.0, 100.0, 1920, 1080),
+            (1919, 1079, 1, 1)
+        );
     }
 
     #[test]
@@ -480,68 +501,85 @@ mod tests {
     }
 
     #[test]
-    fn test_cut_detector() {
-        let mut detector = CutDetector::new(0.15, 0.7);
-
-        // Create two identical images
-        let mut rgb_image1 = RgbImage::new(100, 100);
-        let mut rgb_image2 = RgbImage::new(100, 100);
-
-        // Fill both with the same pattern
-        for y in 0..100 {
-            for x in 0..100 {
-                let pixel = image::Rgb([x as u8, y as u8, 128]);
-                rgb_image1.put_pixel(x, y, pixel);
-                rgb_image2.put_pixel(x, y, pixel);
-            }
+    fn camera_pan_after_a_stable_shot_keeps_the_scene() {
+        let frame = |shift: u32| {
+            Image::from(RgbImage::from_fn(160, 90, |x, y| {
+                let seed = (x + shift + y * 256).wrapping_mul(0x9e3779b9);
+                let v = (seed ^ (seed >> 16)).wrapping_mul(0x85ebca6b) >> 24;
+                image::Rgb([v as u8; 3])
+            }))
+        };
+        let mut detector = CutDetector::new(0.4, 0.8);
+        for shift in [0, 0, 5, 10, 15] {
+            assert!(!detector.is_cut(&frame(shift)).unwrap(), "pan at {shift}");
         }
+        assert!(
+            detector
+                .is_cut(&Image::from(RgbImage::new(160, 90)))
+                .unwrap()
+        );
+    }
 
-        let image1 = Image::from(rgb_image1);
-        let image2 = Image::from(rgb_image2);
-
-        // First comparison - should use simple threshold
-        let is_cut = detector.is_cut(&image1, &image2).unwrap();
-        // Identical images should not be considered a cut
-        assert!(!is_cut);
-
-        // Create a different image
-        let mut rgb_image3 = RgbImage::new(100, 100);
-        for y in 0..100 {
-            for x in 0..100 {
-                let pixel = image::Rgb([255 - x as u8, 255 - y as u8, 128]);
-                rgb_image3.put_pixel(x, y, pixel);
-            }
+    #[test]
+    fn a_clip_starting_in_motion_does_not_repeatedly_reset_the_detector() {
+        let mut detector = CutDetector::new(0.4, 0.8);
+        for score in [0.22, 0.26, 0.20, 0.18, 0.14, 0.14, 0.3, 0.9] {
+            assert!(!detector.record_score(score), "motion at {score}");
         }
+        assert!(detector.record_score(0.1));
+    }
 
-        let image3 = Image::from(rgb_image3);
+    #[test]
+    fn a_run_of_low_scores_after_a_cut_does_not_keep_triggering_cuts() {
+        let mut detector = CutDetector::new(0.4, 0.8);
+        assert!(detector.record_score(0.08));
+        for score in [0.12, 0.14, 0.18, 0.3] {
+            assert!(!detector.record_score(score));
+        }
+    }
 
-        // Second comparison - should use new logic with previous score
-        let is_cut = detector.is_cut(&image2, &image3).unwrap();
-        // This should depend on the actual similarity scores
-        // The test will pass if the logic works correctly
-        assert!(is_cut == (detector.previous_score.unwrap() < 0.15));
+    #[test]
+    fn prolonged_motion_is_not_a_series_of_cuts() {
+        let mut detector = CutDetector::new(0.4, 0.8);
+        for score in [0.6, 0.35, 0.2, 0.14, 0.13, 0.18] {
+            assert!(
+                !detector.record_score(score),
+                "continuous motion at {score}"
+            );
+        }
+        assert!(detector.record_score(0.04), "abrupt change during motion");
+    }
+
+    #[test]
+    fn consecutive_edits_start_with_fresh_similarity_history() {
+        let mut detector = CutDetector::new(0.4, 0.8);
+        assert!(!detector.record_score(0.9));
+        assert!(detector.record_score(0.3));
+        assert!(detector.record_score(0.25));
+        assert!(!detector.record_score(0.6));
+        assert!(!detector.record_score(0.3));
+    }
+
+    #[test]
+    fn honors_configured_cut_thresholds() {
+        let mut detector = CutDetector::new(0.3, 0.7);
+        for score in [0.85, 0.35, 0.7, 0.25, 0.75] {
+            assert!(!detector.record_score(score));
+        }
+        assert!(detector.record_score(0.29));
     }
 
     #[test]
     fn test_downscale_for_cut_dims() {
-        // A frame larger than CUT_DETECT_WIDTH is downscaled, preserving aspect.
-        let img = Image::from(RgbImage::new(1920, 1080));
-        let small = downscale_for_cut(&img, 320, 180);
-        assert_eq!(small.width(), 320);
-        assert_eq!(small.height(), 180);
-
-        // A frame already at the target size is returned unchanged in dims.
-        let same = Image::from(RgbImage::new(320, 180));
-        let out = downscale_for_cut(&same, 320, 180);
-        assert_eq!(out.width(), 320);
-        assert_eq!(out.height(), 180);
+        let mut resizer = Resizer::new();
+        let small = downscale_for_cut(&RgbImage::new(1920, 1080), &mut resizer).unwrap();
+        assert_eq!(small.dimensions(), (160, 90));
+        let tiny = RgbImage::new(100, 50);
+        assert_eq!(downscale_for_cut(&tiny, &mut resizer).unwrap(), tiny);
     }
 
     #[test]
     fn test_cut_detector_cache_reuse_sequential() {
-        // Drive a 3-frame sequence the way the processors do: is_cut(prev, cur)
-        // then prev = cur. Identical consecutive large frames must not be cuts,
-        // exercising the cached-prev_small path on the second call.
         let mut detector = CutDetector::new(0.15, 0.7);
         let mut rgb = RgbImage::new(640, 360);
         for y in 0..360 {
@@ -552,9 +590,9 @@ mod tests {
         let f1 = Image::from(rgb.clone());
         let f2 = Image::from(rgb.clone());
         let f3 = Image::from(rgb);
-        assert!(!detector.is_cut(&f1, &f2).unwrap());
-        // Second call must reuse the cached downscale of f2 as image1.
-        assert!(!detector.is_cut(&f2, &f3).unwrap());
+        assert!(!detector.is_cut(&f1).unwrap());
+        assert!(!detector.is_cut(&f2).unwrap());
+        assert!(!detector.is_cut(&f3).unwrap());
         assert!(detector.prev_small.is_some());
     }
 
@@ -571,7 +609,8 @@ mod tests {
         }
         let a = Image::from(rgb.clone());
         let b = Image::from(rgb);
-        assert!(!detector.is_cut(&a, &b).unwrap());
+        assert!(!detector.is_cut(&a).unwrap());
+        assert!(!detector.is_cut(&b).unwrap());
     }
 
     #[test]

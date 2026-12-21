@@ -9,7 +9,7 @@ A powerful video processing tool that automatically detects objects like faces o
 - **🎬 Smart Cropping Logic**: 
   - Single object: Centers crop on the detected object
   - Multiple objects: Intelligently positions crops to capture all subjects
-  - Stacked crops when appropriate: Creates two 9:8 crops stacked vertically for 2 or 4-5 objects
+  - Stacks two 9:8 crops for widely spaced subjects, with one person per row for two people or a pair per row for four
   - **Advanced 3-head cropping**: Specialized logic for 3-person interviews with optimized aspect ratios (9:6 + 9:10)
 - **🎙️ AI Transcription (optional)**: Generates SRT captions using OpenAI Whisper when `--add-captions` is enabled
 - **🎨 Caption Styling**: Customizable caption appearance with fonts, colors, and positioning
@@ -113,7 +113,7 @@ cargo run --release -- \
 - `--ver <VERSION>`: YOLO version (default: `11.0`)
 
 #### Cropping Options
-- `--use-stack-crop`: Enable stacked crop mode for interviews with 2 people
+- `--use-stack-crop` enables stacked layouts for two, three or four subjects.
 - `--smooth-percentage <FLOAT>`: Smoothing threshold percentage (default: `7.5`)
 - `--smooth-duration <FLOAT>`: Smoothing duration in seconds (default: `1.0`)
 - `--use-simple-smoothing`: Use simple smoothing instead of history smoothing
@@ -130,7 +130,7 @@ cargo run --release -- \
 
 #### Processing Options
 - `--headless`: Run without GUI display
-- `--add-captions`: Extract audio, transcribe to SRT with Whisper, burn captions into the processed video, and recombine with original audio
+- `--add-captions`: Extract audio, transcribe to SRT with Whisper, burn captions into the processed video, and recombine with synchronized audio
 
 ## How It Works
 
@@ -148,6 +148,10 @@ Use the `--object` param to select which type of object to detect. Current optio
 - **boat**: Detects boats
 
 ### 2. Crop Calculation
+With `--object face`, the crop prefers moving faces over faces whose boxes and pixels stay nearly unchanged for two seconds. The area threshold applies after this check, so a large stationary poster cannot hide a smaller moving speaker. A motionless person can still be excluded when others move. If all detected faces are still, the crop keeps them as candidates. Motion brings a face back immediately.
+
+When `--use-stack-crop` is enabled and a shot opens with multiple faces, the converter can buffer up to two seconds of source frames. It excludes confirmed stationary faces from the opening crop too. At 1080p and 30 fps, the buffer can hold about 356 MiB of RGB data. It empties early if all the original faces move or disappear. A cut or the end of the video releases any unconfirmed frames in order.
+
 Based on the number of detected objects, the tool calculates optimal crop areas:
 
 - **0 objects**: Centered crop with 3:4 aspect ratio
@@ -160,8 +164,8 @@ Based on the number of detected objects, the tool calculates optimal crop areas:
     - First crop: 9:6 aspect ratio for two heads (top portion of final 9:16)
     - Second crop: 9:10 aspect ratio for single head (bottom portion of final 9:16)
   - **Fallback**: Standard stacked crop logic for other 3-head scenarios
-- **4-5 objects**: Similar logic to 2 objects
-- **6+ objects**: Crop based on the largest detected object
+- **4 objects** stay together if they fit in a single crop. Otherwise, `--use-stack-crop` places the left pair on top and the right pair below when each pair fits in its own 9:8 crop.
+- **5 or more objects**, or four without a viable stack, use a single crop. It frames the group when possible, follows a subject with at least 1.5 times the area of every other subject, and otherwise centers on the frame.
 
 ### 3. Smoothing
 To prevent jarring transitions, the tool implements intelligent smoothing:
@@ -173,11 +177,17 @@ To prevent jarring transitions, the tool implements intelligent smoothing:
 ### 4. Video Processing
 - Crops each frame according to the calculated areas
 - Maintains 9:16 aspect ratio for portrait output
-- Processes frames at the original video's frame rate
-- Detects scene cuts to optimize processing using similarity thresholds
+- Preserves frame presentation times relative to the first frame, including uneven intervals and gaps. When timestamps are missing or go backwards, the converter uses the previous frame duration or the estimated frame rate.
+- Checks source frames for cuts before drawing annotations. Both smoothing modes start fresh at a cut. Buffered frames from the previous shot keep the previous crop.
 - Optionally preserves text elements using PaddleOCR model text detection:
   - `--keep-text`: Only checks for text when no objects are detected
   - `--prioritize-text`: Always checks for text regardless of object count
+
+#### Tuning cut detection
+
+The detector compares consecutive RGB thumbnails up to 160 pixels wide. It checks for a cut when similarity falls below `--cut-similarity` (default 0.4) after a score above `--cut-start` (default 0.8). Lowering the first threshold requires a larger visual change. Lowering the second allows cuts after more motion.
+
+During motion, a score below 0.15 can also signal a cut if it falls below half the preceding score. This helps when something briefly blocks the camera. At the start of a clip, only a score below 0.15 triggers a cut before the detector has a motion baseline. After a cut from a stable shot, one more comparison can use `--cut-similarity` to catch a single-frame insert. The detector also checks whether shifting one thumbnail aligns it with the other. A strong match after a shift indicates a camera pan, so the current shot continues.
 
 ### 5. Advanced 3-Head Cropping
 The tool includes sophisticated logic for handling 3-head scenarios:
@@ -205,10 +215,10 @@ The tool automatically selects the appropriate processor based on the object typ
 
 ### 7. Transcription
 When `--add-captions` is enabled:
-- Extracts audio from the source video
+- Aligns the default audio track to the first displayed frame. Earlier audio is trimmed, late starts are padded with silence, and extraction stops at the end of the rendered video.
 - Compresses to MP3 format for transcription
 - Uses OpenAI Whisper to generate SRT captions
-- Burns captions into the processed video and recombines with the original audio
+- Burns captions without changing the video timeline and adds the aligned AAC audio track
 
 ## Output Structure
 
@@ -216,15 +226,15 @@ The tool creates a timestamped output directory. With `--add-captions`, the foll
 
 ```
 runs/20241201_143022/
-├── extracted_audio.mp4      # Original audio track
+├── extracted_audio.mp4      # Audio aligned to the video timeline
 ├── compressed_audio.mp3     # Compressed audio for transcription
 ├── transcript.srt           # Generated captions
 ├── processed_video.mp4      # Cropped video without audio
 ├── captioned_video.mp4      # Video with burned-in captions
 └── final_output.mp4         # Final video with audio
-
-Without `--add-captions`, only `processed_video.mp4` is created.
 ```
+
+Without `--add-captions`, the converter outputs silent video and skips audio extraction and transcription.
 
 ## Configuration
 

@@ -25,19 +25,19 @@ Landscape-to-portrait (9:16) video converter: YOLO object detection → crop cal
 - `HistorySmoothingVideoProcessor` — default, history-based interpolation
 - `SimpleSmoothingVideoProcessor` — `--use-simple-smoothing`, previous-frame-only comparison
 
-**`crop.rs`** is the most complex module (~500 lines). Logic branches by object count: 0→centered 3:4, 1→centered on object, 2→single or stacked 9:8, 3→special 9:6+9:10 stacking for equally-spaced heads, 6+→largest object.
+`crop.rs` chooses a single crop or an opt-in stack for two, three or four subjects. `still_faces.rs` filters static face detections and can hold the opening of a shot to apply that decision from the first frame. `video_processor.rs` detects cuts on source pixels before annotations, then shares each cut with the face tracker and smoother.
 
 **CoreML note (`config.rs`):** the hub face ONNX has symbolic input dims; without pinning them (`with_model_dimension_overrides` batch=1/height=640/width=640) ORT's CoreML EP rejects the whole graph and silently runs on CPU (5-10x slower, GPU/ANE idle). The face path also sets CoreML model format `1` (NeuralNetwork) because ORT 1.24's MLProgram path mis-partitions the graph (`Feature ..._attn_Gather_2_output_0 is required but not specified`). The head model is static (800x800) and needs neither.
 
-**Key modules:** `image.rs` (cut detection via image similarity), `history.rs` (frame/crop history), `video_processor_utils.rs` (shared helpers), `video_sink.rs` (output encoding + fps probe), `config.rs` (maps CLI args to remote model references resolved+cached at runtime by usls's `Hub` — face → HF `deepghs/yolo-face`, head → `jamjamjon/assets` default hub; weights are no longer vendored so the code can be MIT-licensed, see `NOTICE.md`. A local `./model/<file>.onnx` still wins if present).
+**Key modules:** `image.rs` (cut detection via image similarity), `history.rs` (frame/crop history), `video_processor_utils.rs` (shared helpers), `video_source.rs` (decode and presentation times), `video_sink.rs` (output encoding), `config.rs` (maps CLI args to remote model references resolved+cached at runtime by usls's `Hub` — face → HF `deepghs/yolo-face`, head → `jamjamjon/assets` default hub; weights are no longer vendored so the code can be MIT-licensed, see `NOTICE.md`. A local `./model/<file>.onnx` still wins if present).
 
-**Output encoding (`video_sink.rs`):** The usls `Viewer` auto-generates output paths and has no save-path API, so `VideoSink` drives a `video-rs` `Encoder` directly to write the cropped frames to the exact `processed_video.mp4` path `main.rs` expects (and later copies to `--output-filepath`). The usls `DataLoader` no longer exposes the source frame rate, so `probe_fps` shells out to `ffprobe` (falls back to 30 fps); this fps drives both smoothing math and output frame timing.
+**Playback timing** uses integer FFmpeg stream ticks relative to the first displayed frame. The sink pairs the delayed crops with their source times in order. The average frame rate sizes the smoothing window. H.264 frame reordering is disabled because a gap near EOF can otherwise leave the MP4 track shorter than the final frame. Verify decoded timestamps, final duration, and audio offsets. Use a local SRT for caption tests to avoid invoking transcription.
 
 ## Build Notes
 
 - `build.rs` sets macOS `-fapple-link-rtlib` linker flag
 - `usls` from the fork `paulingalls/usls`, branch `land2port` (pinned rev = upstream `338eb89` (last commit before the ort rc.13 / CUDA-13-only bump) + one commit adding `with_model_dimension_overrides`, also on the fork's `dimension-overrides` branch atop upstream main for a PR). `video`+`viewer` features; **device features are platform-gated** in `Cargo.toml` via `[target.'cfg(...)']` — `coreml` on macOS, `cuda`+`tensorrt` on Linux (so the Docker/Cloud Run build needs no Cargo.toml patching)
-- `video-rs` 0.11.0 from crates.io (used directly for output encoding; no `[patch.crates-io]`)
+- `video-rs` 0.13.0 from crates.io
 - `ffmpeg-next` may need pinning to match the locally installed ffmpeg (e.g. `cargo update -p ffmpeg-next --precise 8.1.0` for system ffmpeg 8.1.x), else its non-exhaustive enum matches fail to compile
 - Output goes to `runs/YYYYMMDD_HHMMSS_ffffff/`
 

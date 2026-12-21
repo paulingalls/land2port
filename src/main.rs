@@ -15,10 +15,12 @@ mod history_smoothing_video_processor;
 mod image;
 mod metrics;
 mod simple_smoothing_video_processor;
+mod still_faces;
 mod transcript;
 mod video_processor;
 mod video_processor_utils;
 mod video_sink;
+mod video_source;
 
 /// Validates that `--source` refers to something we can read before doing any
 /// work, so a typo fails fast with a clear message instead of a cryptic ffmpeg
@@ -161,14 +163,29 @@ async fn main() -> Result<()> {
                 fs::create_dir_all(parent)
                     .with_context(|| format!("Creating output directory {}", parent.display()))?;
             }
-            println!("Writing processed video directly to: {}", args.output_filepath);
+            println!(
+                "Writing processed video directly to: {}",
+                args.output_filepath
+            );
             args.output_filepath.clone()
         } else {
             format!("{}/processed_video.mp4", output_dir)
         };
 
-    // If adding captions, prepare audio/transcription artifacts first
-    let (extracted_audio, srt_path) = if args.add_captions {
+    // Choose processor based on object type and smoothing preference
+    let video_origin = metrics::time("process_video", || {
+        if args.use_simple_smoothing {
+            let mut processor =
+                simple_smoothing_video_processor::SimpleSmoothingVideoProcessor::new();
+            processor.process_video(&args, &processed_video)
+        } else {
+            let mut processor =
+                history_smoothing_video_processor::HistorySmoothingVideoProcessor::new();
+            processor.process_video(&args, &processed_video)
+        }
+    })?;
+
+    if args.add_captions {
         // Verify ffmpeg is installed
         audio::check_ffmpeg_installed()?;
 
@@ -178,7 +195,12 @@ async fn main() -> Result<()> {
 
         // Extract audio from the source video
         metrics::time("audio_extract", || {
-            audio::extract_audio(&args.source, &extracted_audio)
+            audio::extract_audio(
+                &args.source,
+                &extracted_audio,
+                video_origin,
+                audio::video_duration(&processed_video)?,
+            )
         })?;
         println!("Audio extracted successfully to: {}", extracted_audio);
 
@@ -201,25 +223,6 @@ async fn main() -> Result<()> {
         metrics::record("transcribe", transcribe_start.elapsed());
         println!("Transcription completed successfully");
 
-        (Some(extracted_audio), Some(srt_path))
-    } else {
-        (None, None)
-    };
-
-    // Choose processor based on object type and smoothing preference
-    metrics::time("process_video", || -> Result<()> {
-        if args.use_simple_smoothing {
-            let mut processor =
-                simple_smoothing_video_processor::SimpleSmoothingVideoProcessor::new();
-            processor.process_video(&args, &processed_video)
-        } else {
-            let mut processor =
-                history_smoothing_video_processor::HistorySmoothingVideoProcessor::new(&args);
-            processor.process_video(&args, &processed_video)
-        }
-    })?;
-
-    if args.add_captions {
         let captioned_video = format!("{}/captioned_video.mp4", output_dir);
         let final_video = format!("{}/final_output.mp4", output_dir);
 
@@ -229,7 +232,7 @@ async fn main() -> Result<()> {
         metrics::time("burn_captions", || {
             audio::burn_captions(
                 &processed_video,
-                &srt_path.as_ref().unwrap(),
+                &srt_path,
                 &captioned_video,
                 Some(caption_style),
             )
@@ -239,11 +242,7 @@ async fn main() -> Result<()> {
         // Add audio to the final video
         println!("Adding audio to video...");
         metrics::time("combine_av", || {
-            audio::combine_video_audio(
-                &captioned_video,
-                &extracted_audio.as_ref().unwrap(),
-                &final_video,
-            )
+            audio::combine_video_audio(&captioned_video, &extracted_audio, &final_video)
         })?;
         println!(
             "Audio added successfully. Final video saved to: {}",
