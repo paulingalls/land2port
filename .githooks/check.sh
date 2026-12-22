@@ -19,6 +19,7 @@ case "${1:-}" in
     cargo test --locked --release
     python3 .githooks/sync_version_test.py
     python3 .githooks/smoke.py
+    python3 .githooks/captions.py
     ;;
   *) echo "usage: check.sh lint|test|release" >&2; exit 2 ;;
 esac

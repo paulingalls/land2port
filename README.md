@@ -1,6 +1,6 @@
 # Land2Port
 
-A powerful video processing tool that automatically detects objects like faces or heads in videos, then crops them to portrait format (9:16 aspect ratio), and can add AI-generated transcriptions with the `--add-captions` flag. Perfect for converting landscape videos to portrait format for social media platforms like TikTok, Instagram Reels, and YouTube Shorts.
+Land2Port detects subjects such as faces or heads in landscape video and crops the video to 9:16 portrait format. It can burn captions from a local SRT or generate them with OpenAI Whisper.
 
 ## Features
 
@@ -75,6 +75,9 @@ cargo run --release -- --source ./video/input.mp4 --add-captions
 
 # Process with captions and custom output filepath
 cargo run --release -- --source ./video/input.mp4 --add-captions --output-filepath ./final_video_with_captions.mp4
+
+# Burn captions from an existing SRT
+cargo run --release -- --source ./video/input.mp4 --captions-file ./captions.srt --output-filepath ./portrait.mp4
 ```
 
 ### Advanced Usage
@@ -131,6 +134,7 @@ cargo run --release -- \
 #### Processing Options
 - `--headless`: Run without GUI display
 - `--add-captions`: Extract audio, transcribe to SRT with Whisper, burn captions into the processed video, and recombine with synchronized audio
+- `--captions-file <path>` burns an existing SRT and keeps the aligned source audio. The CLI rejects using both caption flags together.
 
 ## How It Works
 
@@ -214,12 +218,11 @@ The tool automatically selects the appropriate processor based on the object typ
   - Ideal for high-performance scenarios
   - Minimal memory usage
 
-### 7. Transcription
-When `--add-captions` is enabled:
-- Aligns the default audio track to the first displayed frame. Earlier audio is trimmed, late starts are padded with silence, and extraction stops at the end of the rendered video. A 20 ms threshold for inserting or dropping samples avoids hard corrections for small timestamp fluctuations.
-- Compresses to MP3 format for transcription
-- Uses OpenAI Whisper to generate SRT captions
-- Burns captions without changing the video timeline and adds the aligned AAC audio track
+### 7. Captions
+
+Both caption modes require an audio track. Cue times are relative to the first displayed video frame. Land2Port trims earlier audio, pads late audio with silence and stops extraction at the end of the rendered video. A 20 ms threshold for inserting or dropping samples avoids hard corrections for small timestamp fluctuations.
+
+`--captions-file` copies the supplied file into the run directory as `transcript.srt`. It runs entirely locally, skips MP3 compression and requires no API key. An empty or whitespace-only file delivers the video with aligned audio and no captions. A nonblank SRT with no readable cue fails before video processing.
 
 ## Output Structure
 
@@ -229,13 +232,13 @@ The tool creates a timestamped output directory. With `--add-captions`, the foll
 runs/20241201_143022/
 ├── extracted_audio.mp4      # Audio aligned to the video timeline
 ├── compressed_audio.mp3     # Compressed audio for transcription
-├── transcript.srt           # Generated captions
+├── transcript.srt           # Captions used for burn-in
 ├── processed_video.mp4      # Cropped video without audio
 ├── captioned_video.mp4      # Video with burned-in captions
 └── final_output.mp4         # Final video with audio
 ```
 
-Without `--add-captions`, the converter outputs silent video and skips audio extraction and transcription.
+With neither caption flag, the converter delivers silent video and skips audio extraction.
 
 ## Configuration
 
