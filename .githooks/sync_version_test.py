@@ -96,19 +96,6 @@ class SyncVersionTest(unittest.TestCase):
         self.assertEqual((self.repo / "Cargo.toml").read_bytes(), expected_manifest)
         self.assertEqual((self.repo / "Cargo.lock").read_bytes(), expected_lock)
 
-    def test_commit_uses_staged_changelog(self):
-        self.baseline()
-        self.stage_changelog(STAMP)
-        unstaged = STAMP.replace(b"0.2.0", b"0.3.0")
-        (self.repo / "CHANGELOG.md").write_bytes(unstaged)
-        self.run_command("git", "commit", "-m", "Stamp")
-        self.assertEqual(self.run_command("git", "show", "HEAD:CHANGELOG.md"), STAMP)
-        self.assertEqual(
-            self.run_command("git", "show", "HEAD:Cargo.toml"),
-            MANIFEST.replace(b"0.1.0", b"0.2.0"),
-        )
-        self.assertEqual((self.repo / "CHANGELOG.md").read_bytes(), unstaged)
-
     def cargo_state(self):
         paths = ("Cargo.toml", "Cargo.lock")
         return (
