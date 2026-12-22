@@ -73,3 +73,94 @@ fn new_scene_cannot_steer_buffered_frames_from_the_old_scene() {
         "{values:?}"
     );
 }
+
+pub(super) struct Input {
+    pub centres: Vec<f32>,
+    pub cut: bool,
+    pub graphic: bool,
+}
+
+impl Input {
+    pub(super) fn subject(x: f32) -> Self {
+        Self { centres: vec![x], cut: false, graphic: false }
+    }
+
+    pub(super) fn empty() -> Self {
+        Self { centres: vec![], cut: false, graphic: false }
+    }
+}
+
+pub(super) struct Picture<'a> {
+    pixels: &'a [u8],
+    width: usize,
+}
+
+impl Picture<'_> {
+    pub(super) fn row(&self, y: usize) -> &[u8] {
+        &self.pixels[y * self.width..(y + 1) * self.width]
+    }
+
+    pub(super) fn camera(&self, source_width: u32) -> f32 {
+        let row = self.row(self.width * 10 / 16);
+        let mean = row.iter().map(|&p| f32::from(p)).sum::<f32>() / self.width as f32;
+        (mean - 24.) * source_width as f32 / 192. + 0.5
+    }
+
+    pub(super) fn identity(&self) -> usize {
+        (0..7).map(|bit| {
+            let row = self.row(self.width / 9 + (bit * 4 + 2) * 4 / 3);
+            usize::from(row[self.width / 2] > 128) << bit
+        }).sum()
+    }
+}
+
+pub(super) fn render_frames<T>(
+    mut processor: impl VideoProcessor,
+    source: (u32, u32),
+    rate: usize,
+    window: usize,
+    flags: &[&str],
+    frames: &[Input],
+    mut measure: impl FnMut(Picture<'_>) -> T,
+) -> Vec<T> {
+    let (width, height) = source;
+    let args = Args::from_args(&["land2port"], &[&["--headless"][..], flags].concat()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("framing.mp4");
+    let mut sink = VideoSink::new(&path, (rate as i32, 1).into(), (1, rate as i32).into());
+    sink.queue_times((0..frames.len() as i64)
+        .map(|pts| crate::video_source::Timing { pts, duration: 1 }).collect());
+    let timing = SmoothingTiming { window, frame_rate: rate as f64 };
+    let mut target = ShotTarget::default();
+    for (index, frame) in frames.iter().enumerate() {
+        let image = usls::Image::from(RgbImage::from_fn(width, height, |x, y| {
+            let value = if y < 28 {
+                if index & (1 << (y / 4)) == 0 { 16 } else { 240 }
+            } else if y >= height * 3 / 5 && y < height * 7 / 10
+                && frame.centres.iter().any(|&centre| (x as f32 - centre).abs() < 2.)
+            {
+                255
+            } else {
+                24 + (192 * x / width) as u8
+            };
+            Rgb([value; 3])
+        }));
+        let objects: Vec<_> = frame.centres.iter()
+            .map(|&x| usls::Hbb::from_xywh(x - 4., height as f32 / 2., 8., 8.)).collect();
+        let objects: Vec<_> = objects.iter().collect();
+        render_frame(&mut processor, &mut target, &image, &objects, frame.graphic, frame.cut, &args, &mut sink, timing)
+            .unwrap();
+    }
+    processor.finalize_processing(&args, &mut sink).unwrap();
+    sink.finalize().unwrap();
+    let output = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i"]).arg(&path)
+        .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-threads", "1", "-"])
+        .output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let width = height as usize;
+    let pixels_per_frame = width * ((width * 16 / 9) & !1);
+    assert_eq!(output.stdout.len(), pixels_per_frame * frames.len());
+    output.stdout.chunks_exact(pixels_per_frame)
+        .map(|pixels| measure(Picture { pixels, width })).collect()
+}

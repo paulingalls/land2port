@@ -53,8 +53,54 @@ pub(crate) struct SmoothingTiming {
     pub frame_rate: f64,
 }
 
+#[derive(Default)]
+struct ShotTarget {
+    last_subject: Option<crop::CropResult>,
+}
+
+impl ShotTarget {
+    fn resolve(
+        &mut self,
+        objects: &[&usls::Hbb],
+        is_graphic: bool,
+        is_cut: bool,
+        width: f32,
+        height: f32,
+        args: &Args,
+    ) -> Result<crop::CropResult> {
+        if is_cut {
+            self.last_subject = None;
+        }
+        let calculated = if args.prioritize_text && is_graphic {
+            crop::CropResult::Resize(crop::CropArea::new(
+                0.0,
+                0.0,
+                width,
+                height,
+            ))
+        } else {
+            crop::calculate_crop(
+                args.use_stack_crop,
+                is_graphic,
+                width,
+                height,
+                objects,
+            )?
+        };
+        if matches!(calculated, crop::CropResult::Resize(_)) {
+            return Ok(calculated);
+        }
+        if objects.is_empty() {
+            return Ok(self.last_subject.clone().unwrap_or(calculated));
+        }
+        self.last_subject = Some(calculated.clone());
+        Ok(calculated)
+    }
+}
+
 fn render_frame(
     processor: &mut (impl VideoProcessor + ?Sized),
+    target: &mut ShotTarget,
     img: &usls::Image,
     objects: &[&usls::Hbb],
     is_graphic: bool,
@@ -63,23 +109,9 @@ fn render_frame(
     viewer: &mut VideoSink,
     timing: SmoothingTiming,
 ) -> Result<()> {
-    let latest_crop = if args.prioritize_text && is_graphic {
-        crop::CropResult::Resize(crop::CropArea::new(
-            0.0,
-            0.0,
-            img.width() as f32,
-            img.height() as f32,
-        ))
-    } else {
-        crop::calculate_crop(
-            args.use_stack_crop,
-            is_graphic,
-            img.width() as f32,
-            img.height() as f32,
-            objects,
-        )?
-    };
-
+    let latest_crop = target.resolve(
+        objects, is_graphic, is_cut, img.width() as f32, img.height() as f32, args,
+    )?;
     // Print debug information
     processor.print_debug_info(objects, &latest_crop, is_graphic);
 
@@ -128,7 +160,7 @@ pub trait VideoProcessor {
         let timing = SmoothingTiming { window: smooth_duration_frames, frame_rate };
         let mut still_faces = StillFaces::new(frame_rate);
         let mut cut_detector = CutDetector::new(args.cut_similarity, args.cut_start);
-        let detect_cuts = args.object == "face" || smooth_duration_frames > 0;
+        let mut target = ShotTarget::default();
 
         let mut viewer = VideoSink::new(processed_video, source.rate, source.time_base);
 
@@ -184,7 +216,7 @@ pub trait VideoProcessor {
                 false
             };
 
-            render_frame(self, &img, &objects, is_graphic, is_cut, args, viewer, timing)
+            render_frame(self, &mut target, &img, &objects, is_graphic, is_cut, args, viewer, timing)
         };
 
         let mut origin = None;
@@ -207,7 +239,7 @@ pub trait VideoProcessor {
                 "detector returned a different number of results than input frames"
             );
             for (image, detection) in images.into_iter().zip(detections) {
-                let is_cut = detect_cuts && cut_detector.is_cut(&image)?;
+                let is_cut = cut_detector.is_cut(&image)?;
                 let frame = DetectedFrame::new(image, detection, is_cut, args);
                 if args.object == "face" {
                     for ready in still_faces.push(frame, args) {
@@ -306,3 +338,6 @@ mod tests {
 
 #[cfg(test)]
 mod render_tests;
+
+#[cfg(test)]
+mod framing_tests;
