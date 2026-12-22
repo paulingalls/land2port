@@ -208,6 +208,25 @@ def captioned_delivery(source, srt, attempt, **options):
     )
 
 
+def split_delivery(source, srt, attempt):
+    srt.write_bytes(SRT)
+    output = delivery(source, srt, attempt)
+    run, = (attempt / "runs").iterdir()
+    clean = decoded_frames(run / "processed_video.mp4")[2]
+    assert_face(clean, 0, HEIGHT // 2)
+    assert_face(clean, HEIGHT // 2, HEIGHT)
+    frame = decoded_frames(output)[2]
+    rows = [
+        pixel // WIDTH
+        for pixel in range(WIDTH * HEIGHT)
+        if min(frame[pixel * 3:pixel * 3 + 3]) > 210
+        and min(clean[pixel * 3:pixel * 3 + 3]) < 175
+    ]
+    assert rows and abs((min(rows) + max(rows)) / 2 - HEIGHT / 2) <= HEIGHT * 0.02, (
+        "split caption rows", min(rows), max(rows)
+    )
+
+
 def blank_delivery(source, root, name, content, *, split):
     srt = root / f"{name}.srt"
     srt.write_bytes(content)
@@ -245,6 +264,7 @@ if __name__ == "__main__":
             ("caption", lambda: captioned_delivery(
                 single, root / "editor's cue: local.srt", root / "caption",
             )),
+            ("split-8-8", lambda: split_delivery(pair, root / "pair.srt", root / "split-8-8")),
             ("empty", lambda: blank_delivery(pair, root, "empty", b"", split=True)),
             ("whitespace", lambda: blank_delivery(
                 single, root, "whitespace", b" \r\n\t\n", split=False,
