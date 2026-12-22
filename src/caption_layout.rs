@@ -178,7 +178,11 @@ impl<'a> AssDocument<'a> {
 
     pub fn font_probe(&self, styles: &[&str]) -> Result<String> {
         let mut output = self.output.clone();
-        for cue in self.cues.iter().filter(|cue| cue.end > cue.start) {
+        // Check fonts in omitted cues after the rendered sequence so they
+        // cannot change libass's cached face selections for visible cues.
+        let (visible, omitted): (Vec<_>, Vec<_>) =
+            self.cues.iter().partition(|cue| cue.end > cue.start);
+        for cue in visible.into_iter().chain(omitted) {
             self.format
                 .write_event(&mut output, cue, (0, 100), cue.text())?;
         }

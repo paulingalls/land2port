@@ -211,7 +211,7 @@ def highlighted_cues():
     return [(start, end, colors[i % 2]) for i, (start, end) in enumerate(spans)]
 
 
-def main(root):
+def main(root, selected):
     font = installed_font(root)
     valid = document(font)
     one = portrait_source(root, "one", [(120, 65)])
@@ -256,7 +256,7 @@ def main(root):
     if sys.platform == "darwin":
         case("full-font-name", single, document("Arial Bold"), ["single"])
         case("macintosh-name", single, document("Helvetica Neue"), ["single"])
-        mixed = document("Helvetica Neue", [(0, 100, PHRASE + r"{nHelvetica Neue Bold} WORD")])
+        mixed = document("Helvetica Neue", [(0, 100, PHRASE + r"{\fnHelvetica Neue Bold} WORD")])
         cases.append(("font-selection-order", lambda: reject(
             root, "font-selection-order", single, mixed, "Helvetica Neue Bold")))
     cases.extend((name, lambda name=name, content=content: blank(root, single, name, content))
@@ -269,6 +269,8 @@ def main(root):
         ("missing-font", document(missing, [(0, 100, PHRASE)])),
         ("unused-font", unused),
         ("late-inline-font", document(font, [(0, 100, PHRASE), (500, 600, rf"{{\fn{missing}}}LATE")])),
+        ("inactive-inline-font", document(
+            font, [(0, 100, PHRASE), (500, 500, rf"{{\fn{missing}}}OMITTED")])),
     ]:
         cases.append((name, lambda name=name, content=content: reject(root, name, short, content, missing)))
 
@@ -279,13 +281,21 @@ def main(root):
         except AssertionError as error:
             return f"{name}: {error}"
 
+    if selected:
+        assert selected <= {name for name, _ in cases}, selected
+        cases = [entry for entry in cases if entry[0] in selected]
     with ThreadPoolExecutor(max_workers=2) as workers:
         failures = [error for error in workers.map(run, cases) if error]
-    failures.extend(rejection_cases(root, undecodable, valid))
+    if not selected:
+        failures.extend(rejection_cases(root, undecodable, valid))
     assert not failures, "\n".join(failures)
 
 
 if __name__ == "__main__":
+    selected = set(sys.argv[1:])
     with tempfile.TemporaryDirectory() as directory:
-        main(Path(directory))
-    print("Verified styled ASS delivery, clocks, seams, word colors, blank files, and startup errors")
+        main(Path(directory), selected)
+    if selected:
+        print("Verified styled ASS cases", ", ".join(sorted(selected)))
+    else:
+        print("Verified styled ASS delivery, clocks, seams, word colors, blank files, and startup errors")
