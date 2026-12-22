@@ -1,7 +1,7 @@
 github_issues: off
 versioning: notes          # branches add changes/<branch>.md, so clones never race for a version;
                            # `xp.py release stamp` on main writes CHANGELOG.md and the tag
-version_files: none        # stamp edits only JSON manifests; the git tag is the version, not Cargo.toml
+version_files: none        # a stamp updates Cargo.toml and Cargo.lock through the pre-commit hook
 debt_budget: 0.2
 worktree_setup: sh scripts/worktree-setup.sh        # tools, hooks, sample clips, build, models, smoke
 worktree_teardown: sh scripts/worktree-teardown.sh  # frees the build
