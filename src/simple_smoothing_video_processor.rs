@@ -1,6 +1,6 @@
 use crate::cli::Args;
 use crate::crop;
-use crate::video_processor::VideoProcessor;
+use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
 use anyhow::Result;
@@ -25,11 +25,11 @@ impl VideoProcessor for SimpleSmoothingVideoProcessor {
         &mut self,
         img: &usls::Image,
         latest_crop: &crop::CropResult,
-        _object_count: usize,
+        _objects: &[&usls::Hbb],
         is_cut: bool,
         args: &Args,
         viewer: &mut VideoSink,
-        _smooth_duration_frames: usize,
+        _timing: SmoothingTiming,
     ) -> Result<()> {
         if is_cut {
             self.previous_crop = None;

@@ -1,7 +1,7 @@
 use crate::cli::Args;
 use crate::crop;
 use crate::history;
-use crate::video_processor::VideoProcessor;
+use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
 use anyhow::Result;
@@ -91,12 +91,15 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
         &mut self,
         img: &usls::Image,
         latest_crop: &crop::CropResult,
-        current_object_count: usize,
+        objects: &[&usls::Hbb],
         is_cut: bool,
         args: &Args,
         viewer: &mut VideoSink,
-        smooth_duration_frames: usize,
+        timing: SmoothingTiming,
     ) -> Result<()> {
+        let current_object_count = objects.len();
+        let smooth_duration_frames = timing.window;
+        debug_assert!(timing.frame_rate > 0.);
         if is_cut {
             video_processor_utils::debug_println(format_args!("is_cut"));
             self.finalize_processing(args, viewer)?;
