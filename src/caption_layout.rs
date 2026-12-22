@@ -42,8 +42,8 @@ impl CaptionLayout {
 
     pub fn write_ass(&self, converted: &Path, positioned: &Path) -> Result<()> {
         let input = fs::read_to_string(converted).context("reading converted ASS captions")?;
-        let width = resolution(&input, "PlayResX:")?;
-        let height = resolution(&input, "PlayResY:")?;
+        let AssDocument { width, height, mut output, format, mut cues } =
+            AssDocument::parse(&input)?;
         let mut starts = self
             .starts
             .iter()
@@ -58,31 +58,6 @@ impl CaptionLayout {
             .collect::<Vec<_>>();
         starts.first_mut().context("no rendered caption layouts")?.0 = 0;
 
-        let mut output = String::new();
-        let mut in_events = false;
-        let mut format = None;
-        let mut cues = Vec::new();
-        for line in input.lines() {
-            if line.starts_with('[') {
-                in_events = line == "[Events]";
-            }
-            if in_events && let Some(fields) = line.strip_prefix("Format:") {
-                format = Some(EventFormat::parse(fields)?);
-            }
-            if in_events && let Some(dialogue) = line.strip_prefix("Dialogue:") {
-                let format = format.as_ref().context("missing ASS event format")?;
-                let fields = dialogue.splitn(format.count, ',').collect::<Vec<_>>();
-                ensure!(fields.len() == format.count, "incomplete ASS dialogue");
-                cues.push(Cue {
-                    start: parse_time(fields[format.start])?,
-                    end: parse_time(fields[format.end])?,
-                    fields,
-                });
-            } else {
-                writeln!(output, "{line}")?;
-            }
-        }
-        let format = format.context("missing ASS event format")?;
         // FFmpeg rounds a cue's start and duration separately, so adjoining cues can
         // overlap or part by a centisecond. libass keeps a cue raised by such an
         // overlap out of place until it ends.
@@ -135,6 +110,47 @@ impl CaptionLayout {
             }
         }
         fs::write(positioned, output).context("writing positioned ASS captions")
+    }
+}
+
+struct AssDocument<'a> {
+    width: u32,
+    height: u32,
+    output: String,
+    format: EventFormat,
+    cues: Vec<Cue<'a>>,
+}
+
+impl<'a> AssDocument<'a> {
+    fn parse(input: &'a str) -> Result<Self> {
+        let width = resolution(input, "PlayResX:")?;
+        let height = resolution(input, "PlayResY:")?;
+        let mut output = String::new();
+        let mut in_events = false;
+        let mut format = None;
+        let mut cues = Vec::new();
+        for line in input.lines() {
+            if line.starts_with('[') {
+                in_events = line == "[Events]";
+            }
+            if in_events && let Some(fields) = line.strip_prefix("Format:") {
+                format = Some(EventFormat::parse(fields)?);
+            }
+            if in_events && let Some(dialogue) = line.strip_prefix("Dialogue:") {
+                let format = format.as_ref().context("missing ASS event format")?;
+                let fields = dialogue.splitn(format.count, ',').collect::<Vec<_>>();
+                ensure!(fields.len() == format.count, "incomplete ASS dialogue");
+                cues.push(Cue {
+                    start: parse_time(fields[format.start])?,
+                    end: parse_time(fields[format.end])?,
+                    fields,
+                });
+            } else {
+                writeln!(output, "{line}")?;
+            }
+        }
+        let format = format.context("missing ASS event format")?;
+        Ok(Self { width, height, output, format, cues })
     }
 }
 

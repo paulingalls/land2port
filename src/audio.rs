@@ -98,19 +98,9 @@ pub fn check_ffmpeg_installed() -> Result<()> {
     Ok(())
 }
 
-/// Burns captions into a video file using FFmpeg.
-pub fn burn_captions(
-    video_path: &str,
-    captions_path: &str,
-    output_path: &str,
-    style: Option<CaptionStyle>,
-) -> Result<()> {
-    let style = style.unwrap_or_default();
-
-    // Build the subtitle filter string with styling options
+fn force_style(style: CaptionStyle) -> String {
     let mut filter_str = format!(
-        "subtitles={}:force_style='FontName={},FontSize={},PrimaryColour=&H{},Alignment={},MarginV={}",
-        captions_path,
+        ":force_style='FontName={},FontSize={},PrimaryColour=&H{},Alignment={},MarginV={}",
         style.font_name,
         style.font_size,
         style.font_color,
@@ -123,22 +113,17 @@ pub fn burn_captions(
         style.margin_bottom
     );
 
-    // Determine BorderStyle based on what's specified (check before moving values)
     let has_background = style.bg_color.is_some() || style.bg_opacity.is_some();
     let has_outline = style.outline_color.is_some() || style.outline_thickness.is_some();
     let has_shadow = style.shadow_color.is_some() || style.shadow_distance.is_some();
 
-    // Add background color and opacity if specified
     if let (Some(bg_color), Some(opacity)) = (style.bg_color, style.bg_opacity) {
-        // Convert opacity to hex (0-255)
         let opacity_hex = format!("{:02X}", (opacity * 255.0) as u8);
-        // Format background color with opacity
         let bg_color_with_opacity = format!("{}{}", opacity_hex, bg_color);
 
         filter_str.push_str(&format!(",BackColour=&H{}", bg_color_with_opacity));
     }
 
-    // Add outline color and thickness if specified
     if let Some(outline_color) = style.outline_color {
         filter_str.push_str(&format!(",OutlineColour=&H{}", outline_color));
     }
@@ -147,7 +132,6 @@ pub fn burn_captions(
         filter_str.push_str(&format!(",Outline={}", outline_thickness));
     }
 
-    // Add shadow color and distance if specified
     if let Some(shadow_color) = style.shadow_color {
         filter_str.push_str(&format!(",ShadowColour=&H{}", shadow_color));
     }
@@ -166,6 +150,19 @@ pub fn burn_captions(
 
     filter_str.push_str(&format!(",BorderStyle={}", border_style));
     filter_str.push('\'');
+
+    filter_str
+}
+
+/// Burns captions into a video file using FFmpeg.
+pub fn burn_captions(
+    video_path: &str,
+    captions_path: &str,
+    output_path: &str,
+    style: Option<CaptionStyle>,
+) -> Result<()> {
+    let mut filter_str = format!("subtitles={captions_path}");
+    filter_str.push_str(&force_style(style.unwrap_or_default()));
 
     println!("filter_str: {}", filter_str);
 
