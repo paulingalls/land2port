@@ -5,7 +5,7 @@ use crate::crop;
 use crate::graphics::{self, GraphicFrame, GraphicShot, Graphics};
 use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
-use crate::metrics;
+use crate::{inference, metrics};
 use crate::still_faces::{DetectedFrame, StillFaces};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
@@ -95,7 +95,9 @@ fn render_frame(
 }
 
 fn observe_text(model: &mut usls::Runtime<DB>, image: &usls::Image, args: &Args) -> Result<(bool, Option<usls::Y>)> {
-    let mut detections = metrics::time("ocr", || model.forward(std::slice::from_ref(image)))?;
+    let mut detections = metrics::time("ocr", || {
+        inference::run(|| model.forward(std::slice::from_ref(image)))
+    })?;
     let text = detections.remove(0);
     if text.hbbs.is_empty() {
         return Ok((false, None));
@@ -213,7 +215,7 @@ pub trait VideoProcessor {
             }
 
             viewer.queue_times(batch.times);
-            let detections = metrics::time("detect", || model.forward(&images))?;
+            let detections = metrics::time("detect", || inference::run(|| model.forward(&images)))?;
 
             anyhow::ensure!(
                 images.len() == detections.len(),

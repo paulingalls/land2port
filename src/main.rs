@@ -20,6 +20,7 @@ mod graphics;
 mod history;
 mod history_smoothing_video_processor;
 mod image;
+mod inference;
 mod metrics;
 mod simple_smoothing_video_processor;
 mod still_faces;
