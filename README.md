@@ -18,7 +18,7 @@ Land2Port detects subjects such as faces or heads in landscape video and crops t
 - **🎥 Cut Detection**: Intelligent scene cut detection to optimize processing
 - **🖼️ Text Preservation**: Optional preservation of text elements using PaddleOCR model text detection
 - **🎯 Specialized Processors**: Multiple video processing strategies:
-  - **History Smoothing Processor**: Advanced smoothing using crop history and interpolation
+  - **History Smoothing Processor**: Looks ahead to pan with moving subjects
   - **Simple Smoothing Processor**: Fast processing with basic smoothing for performance
 
 ## Installation
@@ -172,18 +172,28 @@ Based on the number of detected objects, the tool calculates optimal crop areas:
 - **5 or more objects**, or four without a viable stack, use a single crop. It frames the group when possible, follows a subject with at least 1.5 times the area of every other subject, and otherwise centers on the frame.
 
 ### 3. Smoothing
-To prevent jarring transitions, the tool implements intelligent smoothing:
-- Compares crop similarity using percentage thresholds
-- Maintains crop consistency for a configurable duration in seconds
-- Smooths transitions between different crop types
-- Supports both history-based smoothing and simple smoothing modes
+History smoothing uses up to `--smooth-duration` seconds of look-ahead to
+follow a moving subject. Small movements within `--smooth-percentage` keep the
+camera steady. A distant target must appear at a consistent position or along
+a steady path in at least half the frames of a quarter-second span. With enough
+look-ahead, the pan starts at its first sighting and takes at least a quarter
+of a second.
+
+When detections disappear mid-shot, the crop holds the last subject position.
+A single subject last seen touching a side edge, or moving fast enough to
+reach it within a quarter second, is treated as having left after half a
+second without a return. History smoothing then pans to the centre over
+about one second, starting at the loss when the look-ahead confirms it.
+Simple smoothing and zero-duration mode switch to the centred crop after
+half a second. A held stack stays in place. A new shot without detections
+opens centred, and text graphics can still use the full frame.
 
 ### 4. Video Processing
 - Crops each frame according to the calculated areas
 - Maintains 9:16 aspect ratio for portrait output
 - Skips corrupt packets reported as invalid data during reading or submission to the video decoder. I/O errors stop conversion.
 - Preserves frame presentation times relative to the first frame, including uneven intervals and gaps. When timestamps are missing or go backwards, the converter uses the previous frame duration or the estimated frame rate.
-- Checks source frames for cuts before drawing annotations. Both smoothing modes start fresh at a cut. Buffered frames from the previous shot keep the previous crop.
+- Checks source frames for cuts before drawing annotations. At a cut the processor finishes buffered frames using the previous shot’s targets, then starts fresh.
 - Optionally preserves text elements using PaddleOCR model text detection:
   - `--keep-text`: Only checks for text when no objects are detected
   - `--prioritize-text`: Always checks for text regardless of object count
@@ -204,19 +214,11 @@ The tool includes sophisticated logic for handling 3-head scenarios:
 - **Fallback Logic**: Falls back to standard stacked crop behavior when the special case criteria aren't met
 
 ### 6. Video Processing Strategies
-The tool automatically selects the appropriate processor based on the object type and user preferences:
-
-- **History Smoothing Processor** (default for most objects):
-  - Maintains crop history for intelligent smoothing
-  - Uses interpolation between crop changes
-  - Implements cut detection to optimize processing
-  - Best for interviews, presentations, and general content
-
-- **Simple Smoothing Processor** (when `--use-simple-smoothing` is enabled):
-  - Fast processing with basic smoothing
-  - Compares current crop with previous crop only
-  - Ideal for high-performance scenarios
-  - Minimal memory usage
+- **History Smoothing Processor** (default) uses buffered detections to follow
+  movement and ignore isolated changes.
+- **Simple Smoothing Processor** (`--use-simple-smoothing`) compares each target
+  with the previous crop and applies larger changes immediately.
+- **No smoothing** (`--smooth-duration 0`) applies each target immediately.
 
 ### 7. Captions
 

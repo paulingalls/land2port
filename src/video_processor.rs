@@ -2,6 +2,7 @@ use crate::caption_layout::CaptionLayout;
 use crate::cli::Args;
 use crate::config;
 use crate::crop;
+use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
 use crate::metrics;
 use crate::still_faces::{DetectedFrame, StillFaces};
@@ -47,6 +48,51 @@ pub struct ProcessedVideo {
     pub caption_layout: CaptionLayout,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct SmoothingTiming {
+    pub window: usize,
+    pub frame_rate: f64,
+}
+
+fn render_frame(
+    processor: &mut (impl VideoProcessor + ?Sized),
+    target: &mut ShotTarget,
+    img: &usls::Image,
+    objects: &[&usls::Hbb],
+    is_graphic: bool,
+    is_cut: bool,
+    args: &Args,
+    viewer: &mut VideoSink,
+    timing: SmoothingTiming,
+) -> Result<()> {
+    let history_window = if processor.uses_history() { timing.window } else { 0 };
+    let latest = target.resolve(
+        objects, is_graphic, is_cut, img, args, timing.frame_rate, history_window,
+    )?;
+    processor.print_debug_info(objects, &latest.crop, is_graphic);
+
+    if timing.window > 0 {
+        processor.process_frame_with_smoothing(
+            img,
+            &latest,
+            objects,
+            is_cut,
+            args,
+            viewer,
+            timing,
+        )?;
+    } else {
+        video_processor_utils::process_and_display_crop(
+            img,
+            &latest.crop,
+            viewer,
+            args.headless,
+        )?;
+    }
+
+    Ok(())
+}
+
 pub trait VideoProcessor {
     fn process_video(&mut self, args: &Args, processed_video: &str) -> Result<ProcessedVideo> {
         let config = config::build_config(args)?;
@@ -62,14 +108,15 @@ pub trait VideoProcessor {
         // The smoothing window still uses a representative frame rate.
         let frame_rate = f64::from(source.rate).clamp(1., 240.);
         let smooth_duration_frames = if args.smooth_duration > 0.0 {
-            (args.smooth_duration * frame_rate as f32).round() as usize
+            ((args.smooth_duration * frame_rate as f32).round() as usize).max(1)
         } else {
             0
         };
 
+        let timing = SmoothingTiming { window: smooth_duration_frames, frame_rate };
         let mut still_faces = StillFaces::new(frame_rate);
         let mut cut_detector = CutDetector::new(args.cut_similarity, args.cut_start);
-        let detect_cuts = args.object == "face" || smooth_duration_frames > 0;
+        let mut target = ShotTarget::default();
 
         let mut viewer = VideoSink::new(processed_video, source.rate, source.time_base);
 
@@ -125,46 +172,7 @@ pub trait VideoProcessor {
                 false
             };
 
-            let latest_crop = if args.prioritize_text && is_graphic {
-                crop::CropResult::Resize(crop::CropArea::new(
-                    0.0,
-                    0.0,
-                    img.width() as f32,
-                    img.height() as f32,
-                ))
-            } else {
-                crop::calculate_crop(
-                    args.use_stack_crop,
-                    is_graphic,
-                    img.width() as f32,
-                    img.height() as f32,
-                    &objects,
-                )?
-            };
-
-            // Print debug information
-            self.print_debug_info(&objects, &latest_crop, is_graphic);
-
-            if smooth_duration_frames > 0 {
-                self.process_frame_with_smoothing(
-                    &img,
-                    &latest_crop,
-                    objects.len(),
-                    is_cut,
-                    args,
-                    viewer,
-                    smooth_duration_frames,
-                )?;
-            } else {
-                video_processor_utils::process_and_display_crop(
-                    &img,
-                    &latest_crop,
-                    viewer,
-                    args.headless,
-                )?;
-            }
-
-            Ok(())
+            render_frame(self, &mut target, &img, &objects, is_graphic, is_cut, args, viewer, timing)
         };
 
         let mut origin = None;
@@ -187,7 +195,7 @@ pub trait VideoProcessor {
                 "detector returned a different number of results than input frames"
             );
             for (image, detection) in images.into_iter().zip(detections) {
-                let is_cut = detect_cuts && cut_detector.is_cut(&image)?;
+                let is_cut = cut_detector.is_cut(&image)?;
                 let frame = DetectedFrame::new(image, detection, is_cut, args);
                 if args.object == "face" {
                     for ready in still_faces.push(frame, args) {
@@ -220,15 +228,19 @@ pub trait VideoProcessor {
     }
 
     /// Processes a single frame with smoothing logic (to be implemented by concrete processors)
+    fn uses_history(&self) -> bool {
+        false
+    }
+
     fn process_frame_with_smoothing(
         &mut self,
         img: &usls::Image,
-        latest_crop: &crop::CropResult,
-        object_count: usize,
+        latest: &ResolvedTarget,
+        objects: &[&usls::Hbb],
         is_cut: bool,
         args: &Args,
         viewer: &mut VideoSink,
-        smooth_duration_frames: usize,
+        timing: SmoothingTiming,
     ) -> Result<()>;
 
     /// Finalizes processing by handling any remaining frames in history (to be implemented by concrete processors)
@@ -251,8 +263,6 @@ pub trait VideoProcessor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history_smoothing_video_processor::HistorySmoothingVideoProcessor;
-    use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
     use argh::FromArgs;
     use image::{Rgb, RgbImage};
 
@@ -284,72 +294,13 @@ mod tests {
         }
         assert_eq!(count, 6);
     }
-
-    // A white stripe is visible only when the crop moves to the new position.
-    fn render_cuts(
-        mut processor: impl VideoProcessor,
-        positions: &[(f32, bool)],
-        stripe: u32,
-    ) -> Vec<u8> {
-        let args = Args::from_args(&["land2port"], &["--headless"]).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("cuts.mp4");
-        let mut sink = VideoSink::new(&path, (6, 1).into(), (1, 6).into());
-        sink.queue_times(
-            (0..positions.len() as i64)
-                .map(|pts| crate::video_source::Timing { pts, duration: 1 })
-                .collect(),
-        );
-        let img = usls::Image::from(RgbImage::from_fn(320, 72, |x, _| {
-            Rgb([if x >= stripe { 255 } else { 0 }; 3])
-        }));
-        for &(x, cut) in positions {
-            let crop = crop::CropResult::Single(crop::CropArea::new(x, 0., 54., 72.));
-            processor
-                .process_frame_with_smoothing(&img, &crop, 1, cut, &args, &mut sink, 4)
-                .unwrap();
-        }
-        processor.finalize_processing(&args, &mut sink).unwrap();
-        sink.finalize().unwrap();
-        let output = std::process::Command::new("ffmpeg")
-            .args(["-v", "error", "-i"])
-            .arg(&path)
-            .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        output
-            .stdout
-            .as_chunks::<{ 72 * 128 }>()
-            .0
-            .iter()
-            .map(|f| f[50 * 72 + 60])
-            .collect()
-    }
-
-    #[test]
-    fn simple_smoothing_resets_even_for_a_small_change_at_a_cut() {
-        let values = render_cuts(
-            SimpleSmoothingVideoProcessor::new(),
-            &[(0., false), (20., false), (20., true)],
-            55,
-        );
-        assert!(
-            matches!(values.as_slice(), [0..=10, 0..=10, 245..=255]),
-            "{values:?}"
-        );
-    }
-
-    #[test]
-    fn new_scene_cannot_steer_buffered_frames_from_the_old_scene() {
-        let values = render_cuts(
-            HistorySmoothingVideoProcessor::new(),
-            &[(0., false), (200., false), (200., true)],
-            150,
-        );
-        assert!(
-            matches!(values.as_slice(), [0..=10, 0..=10, 245..=255]),
-            "{values:?}"
-        );
-    }
 }
+
+#[cfg(test)]
+mod render_tests;
+
+#[cfg(test)]
+mod framing_tests;
+
+#[cfg(test)]
+mod departure_tests;

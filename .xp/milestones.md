@@ -12,7 +12,7 @@ Candidates: first readings for news, dance and music; a real-face clip in the ac
 ## Conversion takes less time
 Goal: "I'm wondering what we can improve. I'm thinking of both performance, and functionality." (2026-12-21) Same footage, same framing, less waiting.
 Input: the same file, tuned interview clips only, so the cohort stays fixed.
-Measure: python3 -c 'import csv; r=list(csv.DictReader(open("docs/measurements/framing.tsv"),delimiter="\t")); g=lambda d:(lambda l:1000*sum(float(x["wall_seconds"]) for x in l)/sum(int(x["frames"]) for x in l))([x for x in r if x["date"]==d and x["tuned"]=="yes"]); d=sorted({x["date"] for x in r if x["tuned"]=="yes"}); print("CoreML seconds per 1000 frames = %.1f (%s)" % (g(d[-1]),d[-1])+("; trend %+.1f" % (g(d[-1])-g(d[-2])) if len(d)>1 else ""))'
+Measure: python3 -c 'import csv; r=list(csv.DictReader(open("docs/measurements/framing.tsv"),delimiter="\t")); g=lambda d:(lambda l:1000*sum(float(x["wall_seconds"]) for x in l)/sum(int(x["frames"]) for x in l))([x for x in r if x["date"]==d and x["tuned"]=="yes" and x["kind"]=="interview"]); d=sorted({x["date"] for x in r if x["tuned"]=="yes" and x["kind"]=="interview"}); print("CoreML seconds per 1000 frames = %.1f (%s)" % (g(d[-1]),d[-1])+("; trend %+.1f" % (g(d[-1])-g(d[-2])) if len(d)>1 else ""))'
 Candidates: measure rendering and inference separately before changing how often detection runs; thumbnail resize cost in cut detection.
 
 ## Captions sit where the layout leaves room

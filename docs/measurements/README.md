@@ -7,16 +7,29 @@ one. The repository is public, so clips get generic names.
 
 - `kind`: the type of footage, such as interview, news, dance or music
 - `tuned`: `yes` if the clip was used to develop or check a framing change
-- `missed`: delivered frames that crop out a subject a viewer would follow
+- `missed`: delivered frames where the main subject’s face (or body when
+  the face is hidden) is mostly outside the crop, or where a stacked pane shows
+  a duplicate subject or background
 - `wall_seconds`: `total_wall_s` from the run's `metrics.json`
 
 Re-measure the three tuned clips together on one date, one after another, on the
 same machine. Each is a 20-second 1080p excerpt run with `--device coreml
 --object face --use-stack-crop --headless`.
 
-The 2026-12-21 rows are single runs at `c770de8` on an Apple Silicon Mac. `missed`
+The first three rows are single runs at `c770de8` on an Apple Silicon Mac. `missed`
 counts frames that fell out of the stacked layout, found by the black band above
 a boxed crop, plus a look at one frame per clip.
+
+The six unseen rows are the v0.2.0 baseline. The reviewer judged five samples
+per second by eye using the rule above and scaled the judgments to delivered
+frames. Detection time rose from about 11 to 19 ms per frame during collection
+for an unknown reason, so the recorded wall times cannot serve as a speed baseline.
+
+The 2026-12-22 rows are the same six excerpts at `ad3e617`, now `tuned` because
+they checked that change. The judge viewed every sample whose picture differed
+from v0.2.0 and carried the other judgments over. The concert gained about 36
+frames. The street protest lost about 35, mostly to a split layout that is now
+held while its faces are undetected and shows nearly the same view twice.
 
 ## captions.tsv
 

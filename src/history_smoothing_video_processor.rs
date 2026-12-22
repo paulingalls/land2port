@@ -1,262 +1,329 @@
 use crate::cli::Args;
-use crate::crop;
-use crate::history;
-use crate::video_processor::VideoProcessor;
+use crate::crop::{self, CropArea, CropResult};
+use crate::history::{CropHistory, FrameData, ResolvedTarget};
+use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
 use anyhow::Result;
 
-/// Video processor that handles cropping with history smoothing
+#[derive(Default)]
 pub struct HistorySmoothingVideoProcessor {
-    previous_crop: Option<crop::CropResult>,
-    previous_object_count: usize,
-    history: history::CropHistory,
+    camera: Option<CropResult>,
+    camera_count: usize,
+    crop_before_graphic: Option<CropResult>,
+    history: CropHistory,
+    departure_start: Option<usize>,
+    last_emitted_target: Option<CropArea>,
+    emitted: usize,
+    pan: Option<Pan>,
+    travelling: bool,
+    timing: Option<SmoothingTiming>,
 }
 
-impl HistorySmoothingVideoProcessor {
-    /// Creates a new video processor
-    pub fn new() -> Self {
+struct Pan {
+    start: f32,
+    target: CropArea,
+    intervals: usize,
+    elapsed: usize,
+}
+
+impl Pan {
+    fn new(camera: &CropArea, target: &CropArea, intervals: usize) -> Self {
         Self {
-            previous_crop: None,
-            previous_object_count: 0,
-            history: history::CropHistory::new(),
+            start: camera.x,
+            target: target.clone(),
+            intervals,
+            elapsed: 0,
         }
     }
 
-    /// Processes frames from history with interpolated crops
-    /// Returns the crop that was used for processing
-    fn process_history_with_interpolation(
-        &mut self,
-        change_crop: &crop::CropResult,
-        latest_crop: &crop::CropResult,
-        interpolation_length: usize,
-        use_crop_selection: bool,
-        smooth_duration_frames: usize,
-        viewer: &mut VideoSink,
-        headless: bool,
-    ) -> Result<crop::CropResult> {
-        // We know self.previous_crop is Some at this point since this method is only called
-        // when we have a previous crop
-        let prev_crop = self.previous_crop.as_ref().unwrap();
+    fn x_at(&self, interval: usize) -> f32 {
+        let fraction = interval.min(self.intervals) as f32 / self.intervals as f32;
+        self.start + fraction * (self.target.x - self.start)
+    }
 
-        let crop_to_use = if use_crop_selection {
-            if interpolation_length < smooth_duration_frames / 4 {
-                prev_crop
-            } else if crop::crop_types_different(prev_crop, change_crop) {
-                if !crop::crop_types_different(prev_crop, latest_crop) {
-                    prev_crop
-                } else {
-                    change_crop
-                }
-            } else {
-                if crop::crop_types_different(prev_crop, latest_crop) {
-                    change_crop
-                } else {
-                    crop::select_closest_crop(prev_crop, change_crop, latest_crop)
-                }
-            }
-        } else {
-            change_crop
+    fn contains<'a>(&self, frames: impl Iterator<Item = (usize, &'a FrameData)>) -> bool {
+        frames
+            .filter_map(|(i, frame)| Some((i, frame, frame.counted.as_ref()?)))
+            .all(|(i, frame, target)| {
+                let x = self.x_at(i + 1);
+                frame
+                    .centres
+                    .iter()
+                    .copied()
+                    .filter(|&centre| (target.x..=target.x + target.width).contains(&centre))
+                    .all(|centre| (x..=x + self.target.width).contains(&centre))
+            })
+    }
+}
+
+impl HistorySmoothingVideoProcessor {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn start_pan(&self, camera: &CropArea, timing: SmoothingTiming, threshold: f32) -> Option<Pan> {
+        let frames = &self.history;
+        let single_run = || {
+            frames.iter().enumerate().take_while(|(i, frame)| {
+                matches!(frame.crop, CropResult::Single(_))
+                    && frame.departure.is_none()
+                    && (*i == 0 || !frame.starts_track)
+            })
         };
-
-        let interpolated_crops = video_processor_utils::interpolate_crop_results(
-            prev_crop,
-            crop_to_use,
-            interpolation_length,
-        );
-
-        let mut frame_index = 0;
-        while let Some(frame) = self.history.pop_front() {
-            let crop_result = if frame_index < interpolated_crops.len() {
-                &interpolated_crops[frame_index]
+        let candidates = || single_run().filter_map(|(i, frame)| {
+            frames[0].counted.as_ref()?;
+            Some((i + 1, frame.counted.as_ref()?))
+        });
+        let (last_interval, last) = candidates().last().or_else(|| {
+            if self.travelling {
+                self.last_emitted_target.as_ref().map(|target| (1, target))
             } else {
-                crop_to_use
-            };
-            video_processor_utils::process_and_display_crop(
-                &frame.image,
-                crop_result,
-                viewer,
-                headless,
-            )?;
-            frame_index += 1;
+                None
+            }
+        })?;
+        if last.x == camera.x
+            || (!self.travelling
+                && last.is_within_percentage(camera, frames[0].image.width() as f32, threshold))
+        {
+            return None;
+        }
+        let minimum = (timing.frame_rate * MINIMUM_PAN_SECONDS).ceil() as usize;
+        // A nearer endpoint can follow a fast crossing that stops inside the window.
+        let endpoints: Vec<_> = candidates().collect();
+        endpoints
+            .into_iter()
+            .rev()
+            .filter(|(_, target)| (target.x - camera.x).signum() == (last.x - camera.x).signum())
+            .map(|(interval, target)| Pan::new(camera, target, interval.max(minimum)))
+            .find(|pan| pan.contains(single_run().take(pan.intervals)))
+            .or_else(|| {
+                // A subject can return outside the crop. Use the available time to get there.
+                Some(Pan::new(camera, last, last_interval.max(single_run().count()).max(minimum)))
+            })
+    }
+
+    fn next_crop(&mut self, timing: SmoothingTiming, threshold: f32) -> CropResult {
+        let frames = &self.history;
+        let frame = &frames[0];
+        let departure = frame.departure.as_ref().and_then(|departure| {
+            if matches!(frame.crop, CropResult::Resize(_)) {
+                return None;
+            }
+            match &departure.centre {
+                CropResult::Single(area) => Some((departure.start, area)),
+                _ => unreachable!("departure must centre a single crop"),
+            }
+        });
+        if let Some((start, centre)) = departure {
+            if self.departure_start != Some(start) {
+                self.pan = match &self.camera {
+                    Some(CropResult::Single(camera)) => Some(Pan::new(
+                        camera, centre, (timing.frame_rate * DEPARTURE_PAN_SECONDS).ceil() as usize,
+                    )),
+                    _ => None,
+                };
+                self.departure_start = Some(start);
+                self.last_emitted_target = Some(centre.clone());
+            }
+        } else if self.departure_start.take().is_some() {
+            self.pan = None;
+        }
+        if let Some(target) = &frame.counted {
+            self.last_emitted_target = Some(target.clone());
+        }
+        let target = match &frame.crop {
+            CropResult::Single(_) => self.last_emitted_target.as_ref().map_or_else(
+                || frame.crop.clone(),
+                |target| CropResult::Single(target.clone()),
+            ),
+            other => other.clone(),
+        };
+        let Some(camera) = &self.camera else {
+            return target;
+        };
+        if let (CropResult::Single(area), CropResult::Single(_)) = (camera, &target) {
+            if self.pan.is_none() && departure.is_none() {
+                self.pan = self.start_pan(area, timing, threshold);
+            }
+            if let Some(pan) = &mut self.pan {
+                self.travelling = true;
+                pan.elapsed += 1;
+                let mut area = pan.target.clone();
+                area.x = pan.x_at(pan.elapsed);
+                if pan.elapsed == pan.intervals {
+                    self.pan = None;
+                }
+                return CropResult::Single(area);
+            }
+            self.travelling = false;
+            return camera.clone();
         }
 
-        Ok(crop_to_use.clone())
+        let selected = select_layout(frames, camera, self.camera_count, timing.window, threshold);
+        if crop::crop_types_different(camera, &selected) {
+            self.pan = None;
+            self.travelling = false;
+            if matches!(selected, CropResult::Resize(_)) {
+                self.crop_before_graphic = Some(camera.clone());
+            } else if matches!(camera, CropResult::Resize(_)) {
+                let before_graphic = self.crop_before_graphic.take();
+                if let Some(held) = before_graphic.filter(|_| frame.object_count == 0) {
+                    return match held {
+                        CropResult::Single(_) => self
+                            .last_emitted_target
+                            .as_ref()
+                            .map_or(held, |target| CropResult::Single(target.clone())),
+                        _ => held,
+                    };
+                }
+            }
+        }
+        if matches!(selected, CropResult::Single(_)) && !matches!(camera, CropResult::Single(_)) {
+            return target;
+        }
+        selected
+    }
+
+    fn emit(&mut self, args: &Args, viewer: &mut VideoSink, timing: SmoothingTiming) -> Result<()> {
+        let crop = self.next_crop(timing, args.smooth_percentage);
+        let frame = self.history.pop_front().unwrap();
+        video_processor_utils::debug_println(format_args!(
+            "emitted_crop: {:?}, target: {:?}, centres: {:?}",
+            crop, frame.crop, frame.centres
+        ));
+        video_processor_utils::process_and_display_crop(
+            &frame.image,
+            &crop,
+            viewer,
+            args.headless,
+        )?;
+        if self.camera.as_ref() != Some(&crop) && frame.object_count > 0 {
+            self.camera_count = frame.object_count;
+        }
+        self.camera = Some(crop);
+        self.emitted += 1;
+        Ok(())
+    }
+}
+
+const MINIMUM_PAN_SECONDS: f64 = 0.25;
+const DEPARTURE_PAN_SECONDS: f64 = 1.0;
+
+fn select_layout(
+    frames: &CropHistory,
+    camera: &CropResult,
+    camera_count: usize,
+    window: usize,
+    threshold: f32,
+) -> CropResult {
+    let first = &frames[0];
+    let width = first.image.width() as f32;
+    let similar = |a: &FrameData, b: &FrameData| {
+        crop::is_crop_similar(&a.crop, &b.crop, width, threshold)
+            && (b.object_count == 0
+                || a.object_count == 0
+                || crop::is_crop_class_same(a.object_count, b.object_count))
+    };
+    if crop::is_crop_similar(camera, &first.crop, width, threshold)
+        && (first.object_count == 0 || crop::is_crop_class_same(camera_count, first.object_count))
+    {
+        return camera.clone();
+    }
+    let departure = frames.iter().position(|frame| !similar(first, frame));
+    if crop::crop_types_different(camera, &first.crop)
+        && !matches!(camera, CropResult::Resize(_))
+        && !matches!(first.crop, CropResult::Resize(_))
+    {
+        // Held targets during a loss cannot confirm a change of subject layout.
+        let evidence = frames
+            .range(..departure.unwrap_or(frames.len()))
+            .filter(|frame| frame.object_count > 0)
+            .count();
+        if evidence < (window / 4).max(2) {
+            return camera.clone();
+        }
+    }
+    match departure {
+        Some(i) if i < (window / 4).max(1) => camera.clone(),
+        Some(i) if crop::crop_types_different(camera, &first.crop) => {
+            if crop::crop_types_different(camera, &frames[i].crop) {
+                first.crop.clone()
+            } else {
+                camera.clone()
+            }
+        }
+        Some(i) if !crop::crop_types_different(camera, &frames[i].crop) => {
+            crop::select_closest_crop(camera, &first.crop, &frames[i].crop).clone()
+        }
+        None if frames.len() < (window / 4).max(1) => camera.clone(),
+        _ => first.crop.clone(),
     }
 }
 
 impl VideoProcessor for HistorySmoothingVideoProcessor {
-    /// Processes a single frame with smoothing logic
+    fn uses_history(&self) -> bool {
+        true
+    }
+
     fn process_frame_with_smoothing(
         &mut self,
         img: &usls::Image,
-        latest_crop: &crop::CropResult,
-        current_object_count: usize,
+        latest: &ResolvedTarget,
+        objects: &[&usls::Hbb],
         is_cut: bool,
         args: &Args,
         viewer: &mut VideoSink,
-        smooth_duration_frames: usize,
+        timing: SmoothingTiming,
     ) -> Result<()> {
         if is_cut {
             video_processor_utils::debug_println(format_args!("is_cut"));
             self.finalize_processing(args, viewer)?;
-            self.previous_crop = None;
+            *self = Self::new();
         }
-        let mut object_count = current_object_count;
-        let crop_result: Option<crop::CropResult> = if let Some(prev_crop) = &self.previous_crop {
-            let is_same_class =
-                crop::is_crop_class_same(current_object_count, self.previous_object_count);
-            let is_latest_crop_similar = crop::is_crop_similar(
-                latest_crop,
-                prev_crop,
-                img.width() as f32,
-                args.smooth_percentage,
-            );
-            if is_same_class && is_latest_crop_similar {
-                video_processor_utils::debug_println(format_args!(
-                    "is_same_class && is_latest_crop_similar"
-                ));
-                if !self.history.is_empty() {
-                    while let Some(frame) = self.history.pop_front() {
-                        video_processor_utils::process_and_display_crop(
-                            &frame.image,
-                            prev_crop,
-                            viewer,
-                            args.headless,
-                        )?;
-                    }
+        self.timing = Some(timing);
+        if let Some(start) = latest.cancelled_departure {
+            for frame in &mut self.history {
+                if frame.departure.as_ref().is_some_and(|departure| departure.start == start) {
+                    frame.departure = None;
                 }
-                object_count = self.previous_object_count;
-                Some(prev_crop.clone())
-            } else {
-                // Handle crop change without borrowing self mutably
-                let mut crop_result: Option<crop::CropResult> = None;
-
-                if self.history.is_empty() {
-                    self.history
-                        .add(latest_crop.clone(), img.clone(), current_object_count);
-                } else {
-                    let change_crop = self.history.peek_front().unwrap().crop.clone();
-                    let change_object_count = self.history.peek_front().unwrap().object_count;
-
-                    video_processor_utils::debug_println(format_args!(
-                        "change_crop: {:?}",
-                        change_crop
-                    ));
-                    video_processor_utils::debug_println(format_args!(
-                        "change_object_count: {:?}",
-                        change_object_count
-                    ));
-
-                    let is_change_crop_similar = crop::is_crop_similar(
-                        latest_crop,
-                        &change_crop,
-                        img.width() as f32,
-                        args.smooth_percentage,
-                    );
-                    let is_change_object_count_similar =
-                        crop::is_crop_class_same(current_object_count, change_object_count);
-
-                    video_processor_utils::debug_println(format_args!(
-                        "is_change_crop_similar: {:?}",
-                        is_change_crop_similar
-                    ));
-                    video_processor_utils::debug_println(format_args!(
-                        "is_change_object_count_similar: {:?}",
-                        is_change_object_count_similar
-                    ));
-
-                    if is_change_crop_similar && is_change_object_count_similar {
-                        if self.history.len() == smooth_duration_frames {
-                            let crop_to_use = self.process_history_with_interpolation(
-                                &change_crop,
-                                latest_crop,
-                                self.history.len(),
-                                false, // don't use crop selection logic, just use change_crop
-                                smooth_duration_frames,
-                                viewer,
-                                args.headless,
-                            )?;
-                            crop_result = Some(crop_to_use);
-                        } else {
-                            self.history
-                                .add(change_crop.clone(), img.clone(), change_object_count);
-                        }
-                    } else {
-                        let crop_to_use = self.process_history_with_interpolation(
-                            &change_crop,
-                            latest_crop,
-                            self.history.len(),
-                            true, // use crop selection logic
-                            smooth_duration_frames,
-                            viewer,
-                            args.headless,
-                        )?;
-                        crop_result = Some(crop_to_use);
-                    }
-                }
-                crop_result
             }
-        } else {
-            object_count = current_object_count;
-            Some(latest_crop.clone())
+        }
+        if let Some(departure) = latest.departure.as_ref().filter(|_| latest.departure_confirmed) {
+            for frame in self.history.iter_mut().skip(departure.start.saturating_sub(self.emitted))
+            {
+                frame.departure = Some(departure.clone());
+            }
+        }
+        let frame = FrameData {
+            crop: latest.crop.clone(),
+            image: img.clone(),
+            object_count: if latest.detected { objects.len() } else { 0 },
+            centres: objects.iter().map(|object| object.cx()).collect(),
+            counted: None,
+            starts_track: false,
+            departure: latest.departure.clone(),
         };
-
-        if let Some(crop_result) = crop_result {
-            self.previous_crop = Some(crop_result.clone());
-            self.previous_object_count = object_count;
-            video_processor_utils::process_and_display_crop(
-                img,
-                &crop_result,
-                viewer,
-                args.headless,
-            )?;
+        self.history.push_back(frame);
+        let mut starts_track = latest.starts_track;
+        for (index, area) in &latest.supported {
+            if let Some(queued) = index.checked_sub(self.emitted).and_then(|i| self.history.get_mut(i)) {
+                queued.counted = Some(area.clone());
+                queued.starts_track = std::mem::take(&mut starts_track);
+                queued.crop = CropResult::Single(area.clone());
+                queued.object_count = queued.centres.len();
+            }
+        }
+        if self.history.len() > timing.window {
+            self.emit(args, viewer, timing)?;
         }
         Ok(())
     }
 
-    /// Override debug info to include history-specific information
-    fn print_debug_info(
-        &self,
-        objects: &[&usls::Hbb],
-        latest_crop: &crop::CropResult,
-        is_graphic: bool,
-    ) {
-        video_processor_utils::print_default_debug_info(objects, latest_crop, is_graphic);
-        video_processor_utils::debug_println(format_args!(
-            "previous_crop: {:?}",
-            self.previous_crop
-        ));
-        video_processor_utils::debug_println(format_args!(
-            "history length: {:?}",
-            self.history.len()
-        ));
-        video_processor_utils::debug_println(format_args!(
-            "current_object_count: {}, previous_object_count: {}",
-            objects.len(),
-            self.previous_object_count
-        ));
-    }
-
-    /// Finalizes processing by handling any remaining frames in history
     fn finalize_processing(&mut self, args: &Args, viewer: &mut VideoSink) -> Result<()> {
-        // Process any remaining frames in the history
-        if !self.history.is_empty() {
-            video_processor_utils::debug_println(format_args!(
-                "Finalizing processing: {} frames remaining in history",
-                self.history.len()
-            ));
-
-            // Use the previous crop for all remaining frames
-            if let Some(prev_crop) = &self.previous_crop {
-                while let Some(frame) = self.history.pop_front() {
-                    video_processor_utils::process_and_display_crop(
-                        &frame.image,
-                        prev_crop,
-                        viewer,
-                        args.headless,
-                    )?;
-                }
+        if let Some(timing) = self.timing {
+            while !self.history.is_empty() {
+                self.emit(args, viewer, timing)?;
             }
         }
         Ok(())
