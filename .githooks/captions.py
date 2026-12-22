@@ -302,11 +302,13 @@ if __name__ == "__main__":
                                        cue=continuous_cue(pair)
                                        + b"\n2\n00:00:00,300 --> 00:00:00,900\n<i>SECOND SPEAKER TALKING\n",
                                        lines=None)),
-            # FFmpeg rounds a cue's start and duration apart, so 1.331 ends at 1.34 but starts at 1.33.
+            # FFmpeg rounds starts and durations separately, giving a one-centisecond
+            # overlap at 1.331 and a one-centisecond gap at 1.505.
             ("adjoining-cues", place(single, "adjoining-cues", ["single"],
                                      cue=b"1\n00:00:00,000 --> 00:00:00,405\nFIRST CUE\n"
                                      b"\n2\n00:00:00,405 --> 00:00:01,331\nSECOND CUE\n"
-                                     b"\n3\n00:00:01,331 --> 00:00:09,000\nTHIRD CUE\n")),
+                                     b"\n3\n00:00:01,331 --> 00:00:01,505\nTHIRD CUE\n"
+                                     b"\n4\n00:00:01,505 --> 00:00:09,000\nFOURTH CUE\n")),
             ("cue-across-change", place(across, "cue-across-change", box_split_box,
                                         cue=continuous_cue(across))),
             ("60fps-change", place(fast, "60fps-change", box_split_box, cue=continuous_cue(fast),
