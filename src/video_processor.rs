@@ -152,7 +152,7 @@ pub trait VideoProcessor {
         // The smoothing window still uses a representative frame rate.
         let frame_rate = f64::from(source.rate).clamp(1., 240.);
         let smooth_duration_frames = if args.smooth_duration > 0.0 {
-            (args.smooth_duration * frame_rate as f32).round() as usize
+            ((args.smooth_duration * frame_rate as f32).round() as usize).max(1)
         } else {
             0
         };

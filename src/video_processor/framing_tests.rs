@@ -1,7 +1,7 @@
+use super::VideoProcessor;
 use super::render_tests::{Input, render_frames};
 use crate::history_smoothing_video_processor::HistorySmoothingVideoProcessor;
 use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
-use super::VideoProcessor;
 
 const SOURCE: (u32, u32) = (192, 108);
 const LEFT: f32 = 41.;
@@ -10,7 +10,10 @@ const MIDDLE: f32 = 96.;
 const WINDOW: usize = 8;
 
 fn near(actual: f32, expected: f32) {
-    assert!((actual - expected).abs() < 2., "camera at {actual}, expected {expected}");
+    assert!(
+        (actual - expected).abs() < 2.,
+        "camera at {actual}, expected {expected}"
+    );
 }
 
 #[test]
@@ -20,12 +23,16 @@ fn loss_holds_subject_until_new_shot() {
         frames.extend((0..12).map(|_| Input::empty()));
         frames.extend((0..16).map(|_| Input::subject(LEFT)));
         frames.extend((0..16).map(|_| Input::empty()));
-        frames.push(Input { cut: true, ..Input::empty() });
+        frames.push(Input {
+            cut: true,
+            ..Input::empty()
+        });
         frames.extend((0..11).map(|_| Input::empty()));
         frames.extend((0..16).map(|_| Input::subject(RIGHT)));
         frames.extend((0..16).map(|_| Input::empty()));
-        let pictures = render_frames(processor, SOURCE, 24, window, &[], &frames,
-            |p| (p.camera(SOURCE.0), p.identity()));
+        let pictures = render_frames(processor, SOURCE, 24, window, &[], &frames, |p| {
+            (p.camera(SOURCE.0), p.identity())
+        });
         let identities: Vec<_> = pictures.iter().map(|&(_, id)| id).collect();
         assert_eq!(identities, (0..frames.len()).collect::<Vec<_>>());
         near(pictures[0].0, MIDDLE);
@@ -48,16 +55,217 @@ fn graphic_during_loss_preserves_full_frame() {
         let mut frames: Vec<_> = (0..12).map(|_| Input::subject(LEFT)).collect();
         frames.extend((0..12).map(|_| Input {
             graphic: true,
-            ..if flags == "--keep-text" { Input::empty() } else { Input::subject(RIGHT) }
+            ..if flags == "--keep-text" {
+                Input::empty()
+            } else {
+                Input::subject(RIGHT)
+            }
         }));
         frames.extend((0..12).map(|_| Input::empty()));
         frames.extend((0..12).map(|_| Input::subject(LEFT)));
-        let pictures = render_frames(HistorySmoothingVideoProcessor::new(), SOURCE, 24,
-            WINDOW, &[flags], &frames, |p| (p.camera(SOURCE.0), p.row(99)[54], p.row(68)[102]));
+        let pictures = render_frames(
+            HistorySmoothingVideoProcessor::new(),
+            SOURCE,
+            24,
+            WINDOW,
+            &[flags],
+            &frames,
+            |p| (p.camera(SOURCE.0), p.row(99)[54], p.row(68)[102]),
+        );
         let (_, lower, right) = pictures[20];
-        assert!(lower < 10 && right > 180, "graphic clipped or scaled as Single: {lower}, {right}");
+        assert!(
+            lower < 10 && right > 180,
+            "graphic clipped or scaled as Single: {lower}, {right}"
+        );
         for &(camera, _, _) in &pictures[28..36] {
             near(camera, LEFT);
+        }
+    }
+}
+
+#[test]
+fn steady_motion_stays_visible_with_a_monotone_pan() {
+    for (rate, source, travel, window, reverse) in [
+        (24_usize, SOURCE, 18, 24, false),
+        (30, (160, 96), 60, 6, true),
+        (60, SOURCE, 120, 60, false),
+    ] {
+        let extent = source.0 as f32;
+        let start = extent * if reverse { 0.9 } else { 0.1 };
+        let end = extent - start;
+        let step = (end - start) / travel as f32;
+        let lead = rate;
+        let frames: Vec<_> = (0..lead + travel + rate)
+            .map(|i| Input::subject(start + step * i.saturating_sub(lead).min(travel) as f32))
+            .collect();
+        let pictures = render_frames(
+            HistorySmoothingVideoProcessor::new(),
+            source,
+            rate,
+            window,
+            &[],
+            &frames,
+            |p| (p.camera(source.0), p.shows_subject()),
+        );
+        for (i, &(camera, visible)) in pictures.iter().enumerate() {
+            let x = frames[i].centres[0];
+            assert!(
+                visible && (camera - x).abs() <= source.1 as f32 * 0.375 + 1.,
+                "{rate} fps, frame {i}: subject at {x} missing from crop centred at {camera}"
+            );
+        }
+        for (i, pair) in pictures.windows(2).enumerate() {
+            let advance = (pair[1].0 - pair[0].0) * step.signum();
+            // The ruler is sampled after whole-pixel cropping and lossy encoding.
+            assert!(
+                (-1.5..=2. * step.abs() + 1.5).contains(&advance),
+                "{rate} fps, frame {i}: crop advances {advance}, subject step {step}"
+            );
+        }
+        let half_crop = source.1 as f32 * 0.375;
+        let destination = end.clamp(half_crop, extent - half_crop);
+        for &(camera, _) in &pictures[pictures.len() - rate / 4..] {
+            near(camera, destination);
+        }
+    }
+}
+
+#[test]
+fn reacquisition_takes_time_without_a_single_frame_snap() {
+    for (rate, window) in [(24, 24), (30, 4), (60, 1)] {
+        for short_tail in [false, true] {
+            let return_frame = rate * 2;
+            let tail = if short_tail { 3 } else { rate * 2 };
+            let frames: Vec<_> = (0..return_frame + tail)
+                .map(|i| {
+                    if i < rate {
+                        Input::subject(LEFT)
+                    } else if i < return_frame {
+                        Input::empty()
+                    } else {
+                        Input::subject(RIGHT)
+                    }
+                })
+                .collect();
+            let cameras = render_frames(
+                HistorySmoothingVideoProcessor::new(),
+                SOURCE,
+                rate,
+                window,
+                &[],
+                &frames,
+                |p| p.camera(SOURCE.0),
+            );
+            for &camera in &cameras[rate..return_frame] {
+                near(camera, LEFT);
+            }
+            let departed = cameras
+                .iter()
+                .position(|&x| x > LEFT + 2.)
+                .expect("camera stayed still");
+            assert!(
+                cameras[departed] < RIGHT - 2.,
+                "{rate} fps snapped on frame {departed}"
+            );
+            let arrived = cameras.iter().position(|&x| x >= RIGHT - 2.);
+            if short_tail && window < rate / 4 {
+                assert!(arrived.is_none(), "{rate} fps finished a pan early at EOF");
+            } else if !short_tail {
+                let arrived = arrived.expect("camera did not reach the returning subject");
+                assert!(
+                    (arrived + 1 - departed) * 4 >= rate,
+                    "{rate} fps arrived in {} intervals",
+                    arrived + 1 - departed
+                );
+                near(*cameras.last().unwrap(), RIGHT);
+            }
+        }
+    }
+}
+
+#[test]
+fn quiet_subject_and_isolated_outlier_do_not_move_camera() {
+    let frames: Vec<_> = (0..110)
+        .map(|i| match i {
+            0 | 16..=27 => Input::subject(LEFT),
+            1..=15 => Input::subject(LEFT + (i % 5) as f32),
+            28 | 45 | 62 | 109 => Input::subject(RIGHT),
+            29..=40 | 46..=56 | 63..=97 => Input::empty(),
+            _ => Input::subject(LEFT),
+        })
+        .collect();
+    let cameras = render_frames(
+        HistorySmoothingVideoProcessor::new(),
+        SOURCE,
+        30,
+        20,
+        &[],
+        &frames,
+        |p| p.camera(SOURCE.0),
+    );
+    for camera in cameras {
+        near(camera, LEFT);
+    }
+
+    let frames: Vec<_> = (0_u32..90)
+        .map(|i| {
+            if i == 45 {
+                Input::subject(LEFT)
+            } else {
+                Input::subject(LEFT + 2. * i.saturating_sub(15_u32).min(55) as f32)
+            }
+        })
+        .collect();
+    let cameras = render_frames(
+        HistorySmoothingVideoProcessor::new(),
+        SOURCE,
+        30,
+        20,
+        &[],
+        &frames,
+        |p| p.camera(SOURCE.0),
+    );
+    for pair in cameras.windows(2) {
+        assert!((-1.5..=5.5).contains(&(pair[1] - pair[0])), "{pair:?}");
+    }
+    near(*cameras.last().unwrap(), RIGHT);
+}
+
+#[test]
+fn loss_holds_the_selected_layout() {
+    for (stack, flags) in [(true, &["--use-stack-crop"][..]), (false, &[][..])] {
+        let mut frames: Vec<_> = (0..12)
+            .map(|_| Input {
+                centres: vec![LEFT, RIGHT],
+                ..Input::empty()
+            })
+            .collect();
+        frames.extend((0..18).map(|_| Input::empty()));
+        let panes = render_frames(
+            HistorySmoothingVideoProcessor::new(),
+            SOURCE,
+            24,
+            WINDOW,
+            flags,
+            &frames,
+            |p| (p.row(72)[54], p.row(168)[54]),
+        );
+        for &(top, bottom) in &panes[12..] {
+            if stack {
+                assert!(
+                    top < 95 && bottom > 145,
+                    "expected left and right panes: {top}, {bottom}"
+                );
+            } else {
+                assert!(
+                    top.abs_diff(panes[11].0) <= 3,
+                    "single target moved after loss"
+                );
+                assert!(
+                    bottom < 10,
+                    "single crop should have a black lower border: {bottom}"
+                );
+            }
         }
     }
 }
