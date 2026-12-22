@@ -1,0 +1,34 @@
+# The project's checks. The commands live in .githooks/check.sh.
+source_dir: .githooks
+pre-commit:
+  piped: true
+  commands:
+    secrets:
+      priority: 1
+      run: sh -c '. .githooks/hook-lib.sh; secrets_scan_index'
+    lint:
+      priority: 2
+      run: sh .githooks/check.sh lint
+    tests:
+      # Keep this under a minute: it runs on every commit.
+      priority: 3
+      run: sh .githooks/check.sh test
+pre-merge-commit:
+  commands:
+    secrets:
+      run: sh -c '. .githooks/hook-lib.sh; secrets_scan_index'
+pre-push:
+  piped: true
+  jobs:
+    # A script, not a command: lefthook can skip a pre-push command by file matching.
+    - script: secrets
+      runner: sh
+      use_stdin: true
+    - name: tests
+      run: sh .githooks/check.sh release
+sprint:
+  # The release suite. Sprint land runs it on the trial-merged tree.
+  # no `skip:` here: land runs this mid-merge
+  commands:
+    tests:
+      run: sh .githooks/check.sh release
