@@ -201,10 +201,11 @@ def blank(root, source, name, content):
     assert not (run / "captioned_video.mp4").exists()
 
 
-def highlighted_cues():
-    # The shot cut at 1 s is inside a 2 cs event. Earlier 1 cs events can pass
-    # between frames, but their complete phrase must still be present on every frame.
-    edges = [0, 23, 24, 26, 27, 29, 30, 99, 101, 102, 104, 135]
+def highlighted_cues(cut):
+    # The cut falls inside a 2 cs event, and its first frame samples the second half.
+    # Earlier 1 cs events can pass between frames, but their complete phrase must
+    # still be present on every frame.
+    edges = [0, 23, 24, 26, 27, 29, 30, cut - 1, cut + 1, cut + 2, cut + 4, 135]
     spans = list(zip(edges, edges[1:])) + [(175, 186), (188, 200)]
     colors = (PHRASE.replace("BRIGHT", r"{\1c&H0000FF&}BRIGHT{\1c}"),
               PHRASE.replace("sky", r"{\1c&H0000FF&}sky{\1c}"))
@@ -235,24 +236,27 @@ def main(root, selected):
              flags=("--smooth-duration", "0", "--scale", "n"))
     for rate in (24, 30, 60):
         label = f"word-events-{rate}"
-        source = fixture(root, label, [(one, rate), (two, rate)], rate=rate)
-        case(label, source, document(font, highlighted_cues()), ["single", "split-8-8"],
+        source = fixture(root, label, [(one, rate + 1), (two, rate - 1)], rate=rate)
+        case(label, source, document(font, highlighted_cues((rate + 1) * 100 // rate)), ["single", "split-8-8"],
              flags=("--smooth-duration", "0"), highlight=True,
              continuous=[(0, Fraction(135, 100)), (Fraction(175, 100), Fraction(186, 100)),
                          (Fraction(188, 100), 2)])
     for mode, flags in (("history", ()), ("simple", ("--use-simple-smoothing",)),
                         ("zero", ("--smooth-duration", "0"))):
         case(f"clock-{mode}", irregular, valid, ["single", "split-8-8", "single"], flags=flags, audio=True)
-    overlap = [(100, 400, PHRASE), (0, 101, PHRASE), (50, 50, "OMITTED")]
+    # libass moves the later cue only if a frame, here at 0.5 s, samples the overlap.
+    overlap = [(50, 400, PHRASE), (0, 51, PHRASE), (20, 20, "OMITTED")]
     case("clipped", single, document(font, overlap), ["single"],
-         oracle=document(font, [(0, 100, PHRASE), (100, 400, PHRASE)]))
+         oracle=document(font, [(0, 50, PHRASE), (50, 400, PHRASE)]))
     allowed = valid.replace("BRIGHT", rf"{{\alpha&H00&\1a&H00&\2a&H00&\pbo0\fn{font}}}BRIGHT")
     case("allowed-tags", single, allowed, ["single"])
-    with_comma = valid.replace("BRIGHT", "BRIGHT,")
+    with_comma = valid.replace("BRIGHT", "BRIGHT,").replace(",,0,0,0,,", ",,90,60,150,,")
     reordered = with_comma.replace("Layer, Start, End,", "Start, Layer, End,").replace(
-        "Dialogue: 0,0:00:00.00,", "Dialogue: 0:00:00.00,0,")
+        "Dialogue: 0,0:00:00.00,", "Dialogue: 0:00:00.00,0,").replace(
+        "MarginL, MarginR, MarginV", "MarginV, MarginL, MarginR").replace(",,90,60,150,,", ",,150,90,60,,")
     case("reordered", single, reordered, ["single"], oracle=with_comma)
-    case("missing-glyph", single, valid.replace("TODAY", "TODAY \U0010fffd"), ["single"])
+    # Another installed font may supply the first glyph; none supplies the second.
+    case("missing-glyph", single, valid.replace("TODAY", "TODAY \u4e2d\U0010fffd"), ["single"])
     if sys.platform == "darwin":
         case("full-font-name", single, document("Arial Bold"), ["single"])
         case("macintosh-name", single, document("Helvetica Neue"), ["single"])
