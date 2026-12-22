@@ -483,6 +483,8 @@ pub fn calculate_three_heads_crop(
     }
 }
 
+const DOMINANT_AREA_RATIO: f32 = 1.5;
+
 /// Calculates crop area for four or more heads
 pub fn calculate_four_or_more_heads_crop(
     use_stack_crop: bool,
@@ -490,6 +492,18 @@ pub fn calculate_four_or_more_heads_crop(
     frame_height: f32,
     heads: &[&Hbb],
 ) -> CropResult {
+    let mut ranked;
+    let heads = if use_stack_crop && heads.len() > 4 {
+        ranked = heads.to_vec();
+        ranked.sort_by(|a, b| b.area().total_cmp(&a.area()));
+        if ranked[3].area() >= ranked[4].area() * DOMINANT_AREA_RATIO {
+            &ranked[..4]
+        } else {
+            heads
+        }
+    } else {
+        heads
+    };
     let bbox = calculate_bounding_box(heads);
 
     if bbox.width <= frame_height * (3.0 / 4.0) {
@@ -539,7 +553,7 @@ pub fn calculate_four_or_more_heads_crop(
         head_areas
             .iter()
             .enumerate()
-            .all(|(j, &other_area)| i == j || area >= other_area * 1.5)
+            .all(|(j, &other_area)| i == j || area >= other_area * DOMINANT_AREA_RATIO)
     });
 
     if has_dominant_head {

@@ -28,13 +28,38 @@ fn four_spread_faces_stack_in_horizontal_order_even_with_a_dominant_face() {
     );
     let extra = Hbb::from_xyxy(1250., 400., 1350., 500.);
     let middle = Hbb::from_xyxy(1050., 400., 1150., 500.);
-    for group in [
-        [&a, &b, &c, &d, &extra].as_slice(),
-        &[&b, &c, &extra, &middle],
-    ] {
-        assert!(matches!(
-            calculate_crop(true, false, 1920., 1080., group).unwrap(),
-            CropResult::Single(_)
-        ));
-    }
+    assert!(matches!(
+        calculate_crop(true, false, 1920., 1080., &[&b, &c, &extra, &middle]).unwrap(),
+        CropResult::Single(_)
+    ));
+}
+
+#[test]
+fn four_face_stack_ignores_only_extras_below_the_area_cutoff() {
+    let people = [
+        Hbb::from_xyxy(120., 450., 230., 570.),
+        Hbb::from_xyxy(560., 430., 680., 590.),
+        Hbb::from_xyxy(1010., 430., 1140., 590.),
+        Hbb::from_xyxy(1520., 480., 1680., 650.),
+    ];
+    let [a, b, c, d] = &people;
+    let small = Hbb::from_xyxy(1560., 240., 1640., 350.);
+    let smaller = Hbb::from_xyxy(800., 200., 850., 260.);
+    let peer = Hbb::from_xyxy(1560., 240., 1641., 350.);
+    let crop = |stack, heads: &[&Hbb]| calculate_crop(stack, false, 1920., 1080., heads).unwrap();
+
+    let four = crop(true, &[a, b, c, d]);
+    assert!(matches!(four, CropResult::Stacked(..)));
+    // The fourth face has exactly 1.5 times the area of the small face.
+    assert_eq!(crop(true, &[&small, a, b, c, d]), four);
+    assert_eq!(crop(true, &[d, &smaller, c, b, &small, a]), four);
+    assert!(matches!(crop(true, &[a, b, c, d, &peer]), CropResult::Single(_)));
+
+    let compact = [120., 270., 420., 570.]
+        .map(|x| Hbb::from_xyxy(x, 450., x + 110., 570.));
+    let [a, b, c, d] = &compact;
+    assert_eq!(
+        crop(false, &[a, b, c, d, &small]),
+        CropResult::Single(CropArea::new(555., 0., 810., 1080.))
+    );
 }
