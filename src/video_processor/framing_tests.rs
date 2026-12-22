@@ -238,7 +238,10 @@ fn quiet_subject_and_isolated_outlier_do_not_move_camera() {
 
 #[test]
 fn loss_holds_the_selected_layout() {
-    for (stack, flags) in [(true, &["--use-stack-crop"][..]), (false, &[][..])] {
+    for (stack, flags) in [
+        (true, &["--use-stack-crop", "--keep-text"][..]),
+        (false, &[][..]),
+    ] {
         let mut frames: Vec<_> = (0..12)
             .map(|_| Input {
                 centres: vec![LEFT, RIGHT],
@@ -248,6 +251,14 @@ fn loss_holds_the_selected_layout() {
         frames.extend((0..8).map(|_| Input::empty()));
         frames.push(Input::subject(LEFT));
         frames.extend((0..12).map(|_| Input::empty()));
+        let graphic = frames.len();
+        if stack {
+            frames.extend((0..12).map(|_| Input {
+                graphic: true,
+                ..Input::empty()
+            }));
+            frames.extend((0..12).map(|_| Input::empty()));
+        }
         let panes = render_frames(
             HistorySmoothingVideoProcessor::new(),
             SOURCE,
@@ -257,7 +268,10 @@ fn loss_holds_the_selected_layout() {
             &frames,
             |p| (p.row(72)[54], p.row(168)[54]),
         );
-        for &(top, bottom) in &panes[12..] {
+        let held = panes[12..graphic]
+            .iter()
+            .chain(panes.iter().skip(graphic + 12));
+        for &(top, bottom) in held {
             if stack {
                 assert!(
                     top < 95 && bottom > 145,

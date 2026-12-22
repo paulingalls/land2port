@@ -10,6 +10,7 @@ use anyhow::Result;
 pub struct HistorySmoothingVideoProcessor {
     camera: Option<CropResult>,
     camera_count: usize,
+    crop_before_graphic: Option<CropResult>,
     history: CropHistory,
     confirmed: Option<CropArea>,
     candidate: Option<(usize, CropArea)>,
@@ -182,6 +183,20 @@ impl HistorySmoothingVideoProcessor {
         if crop::crop_types_different(camera, &selected) {
             self.pan = None;
             self.travelling = false;
+            if matches!(selected, CropResult::Resize(_)) {
+                self.crop_before_graphic = Some(camera.clone());
+            } else if matches!(camera, CropResult::Resize(_)) {
+                let before_graphic = self.crop_before_graphic.take();
+                if let Some(held) = before_graphic.filter(|_| frame.object_count == 0) {
+                    return match held {
+                        CropResult::Single(_) => self
+                            .last_emitted_target
+                            .as_ref()
+                            .map_or(held, |target| CropResult::Single(target.clone())),
+                        _ => held,
+                    };
+                }
+            }
         }
         if matches!(selected, CropResult::Single(_)) && !matches!(camera, CropResult::Single(_)) {
             return target;
@@ -192,7 +207,10 @@ impl HistorySmoothingVideoProcessor {
     fn emit(&mut self, args: &Args, viewer: &mut VideoSink, timing: SmoothingTiming) -> Result<()> {
         let crop = self.next_crop(timing, args.smooth_percentage);
         let frame = self.history.pop_front().unwrap();
-        video_processor_utils::debug_println(format_args!("previous_crop: {:?}", crop));
+        video_processor_utils::debug_println(format_args!(
+            "emitted_crop: {:?}, target: {:?}, centres: {:?}",
+            crop, frame.crop, frame.centres
+        ));
         video_processor_utils::process_and_display_crop(
             &frame.image,
             &crop,
