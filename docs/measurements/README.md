@@ -39,8 +39,11 @@ the held crop.
 The three unseen rows added with it were chosen before any output was viewed, and
 their crops are identical at v0.3.0 and `a1297c0`. `news-map-street` opens with 12
 seconds of a map whose labels the crop cuts; the rule counts people, so none of
-that is missed. `studio-dancer-floor` is a different passage of the `studio-dancer`
+that is missed. With `--keep-text` the whole map is letterboxed and no label is cut. `studio-dancer-floor` is a different passage of the `studio-dancer`
 source, so it says little about other dance footage. Wall times are serial runs.
+
+All 32 local clips were also converted with `--keep-text` at both versions. The
+same 42 frames change and no others.
 
 ## captions.tsv
 
