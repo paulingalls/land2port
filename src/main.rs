@@ -1,13 +1,18 @@
 use crate::video_processor::VideoProcessor;
 use anyhow::{Context, Result};
 use chrono::Local;
+use cli::CaptionSource;
 use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 mod audio;
+mod caption_layout;
 mod cli;
+#[cfg(test)]
+mod cli_tests;
 mod config;
 mod crop;
 mod history;
@@ -122,13 +127,61 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
+fn captions_are_blank(bytes: &[u8]) -> bool {
+    let (bytes, little_endian) = match bytes {
+        [0xff, 0xfe, bytes @ ..] => (bytes, true),
+        [0xfe, 0xff, bytes @ ..] => (bytes, false),
+        _ => {
+            let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+            return std::str::from_utf8(text).is_ok_and(|text| text.trim().is_empty());
+        }
+    };
+    let (units, remainder) = bytes.as_chunks::<2>();
+    let units = units.iter().map(|&unit| {
+        if little_endian {
+            u16::from_le_bytes(unit)
+        } else {
+            u16::from_be_bytes(unit)
+        }
+    });
+    remainder.is_empty()
+        && char::decode_utf16(units).all(|character| character.is_ok_and(char::is_whitespace))
+}
+
+fn validate_captions(staged: &str, original: &Path) -> Result<()> {
+    let check = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-xerror", "-format_whitelist", "srt", "-i", staged,
+            "-map", "0:s:0", "-f", "srt", "-",
+        ])
+        .output()
+        .with_context(|| format!("Running ffmpeg to read captions from {}", original.display()))?;
+    if !check.status.success() || check.stdout.trim_ascii().is_empty() {
+        anyhow::bail!(
+            "{}: no readable SRT cue found\n{}",
+            original.display(),
+            String::from_utf8_lossy(&check.stderr).trim_end()
+        );
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    metrics::init();
     let mut args: cli::Args = argh::from_env();
+    let caption_source = args.caption_source()?;
+    metrics::init();
 
     // Fail fast on a missing source before creating run dirs or extracting audio.
     validate_source(&args.source)?;
+    let local_captions = match &caption_source {
+        CaptionSource::Local(path) => {
+            let bytes = fs::read(path)
+                .with_context(|| format!("Reading captions file {}", path.display()))?;
+            Some((path, bytes))
+        }
+        _ => None,
+    };
 
     let cwd = env::current_dir().context("Getting current working directory")?;
     println!("Working directory: {}", cwd.display());
@@ -136,6 +189,14 @@ async fn main() -> Result<()> {
     // Create timestamped output directory (absolute path)
     let output_dir = create_output_dir()?;
     println!("Created output directory: {}", output_dir);
+    let srt_path = format!("{}/transcript.srt", output_dir);
+    if let Some((path, bytes)) = local_captions {
+        // The subtitles filter interprets colons and quotes in the supplied path.
+        fs::write(&srt_path, &bytes).with_context(|| format!("Staging captions in {srt_path}"))?;
+        if !captions_are_blank(&bytes) {
+            validate_captions(&srt_path, path)?;
+        }
+    }
 
     // Local-staging: copy the source onto local disk (the output_dir lives on the
     // container's local fs) so decode reads from local storage instead of a
@@ -158,7 +219,10 @@ async fn main() -> Result<()> {
     // (e.g. on GCS FUSE). With --local-stage we deliberately skip this direct
     // write so the encode goes to local disk first.
     let processed_video =
-        if !args.add_captions && !args.output_filepath.is_empty() && !args.local_stage {
+        if matches!(caption_source, CaptionSource::Disabled)
+            && !args.output_filepath.is_empty()
+            && !args.local_stage
+        {
             if let Some(parent) = Path::new(&args.output_filepath).parent() {
                 fs::create_dir_all(parent)
                     .with_context(|| format!("Creating output directory {}", parent.display()))?;
@@ -173,7 +237,7 @@ async fn main() -> Result<()> {
         };
 
     // Choose processor based on object type and smoothing preference
-    let video_origin = metrics::time("process_video", || {
+    let processed = metrics::time("process_video", || {
         if args.use_simple_smoothing {
             let mut processor =
                 simple_smoothing_video_processor::SimpleSmoothingVideoProcessor::new();
@@ -185,61 +249,63 @@ async fn main() -> Result<()> {
         }
     })?;
 
-    if args.add_captions {
-        // Verify ffmpeg is installed
+    if !matches!(caption_source, CaptionSource::Disabled) {
         audio::check_ffmpeg_installed()?;
 
         let extracted_audio = format!("{}/extracted_audio.mp4", output_dir);
-        let compressed_audio = format!("{}/compressed_audio.mp3", output_dir);
-        let srt_path = format!("{}/transcript.srt", output_dir);
 
-        // Extract audio from the source video
         metrics::time("audio_extract", || {
             audio::extract_audio(
                 &args.source,
                 &extracted_audio,
-                video_origin,
+                processed.origin,
                 audio::video_duration(&processed_video)?,
             )
         })?;
         println!("Audio extracted successfully to: {}", extracted_audio);
 
-        // Compress the extracted audio to MP3
-        metrics::time("audio_compress", || {
-            audio::compress_to_mp3(&extracted_audio, &compressed_audio)
-        })?;
-        println!("Audio compressed to MP3: {}", compressed_audio);
+        if matches!(caption_source, CaptionSource::Api) {
+            let compressed_audio = format!("{}/compressed_audio.mp3", output_dir);
+            metrics::time("audio_compress", || {
+                audio::compress_to_mp3(&extracted_audio, &compressed_audio)
+            })?;
+            println!("Audio compressed to MP3: {}", compressed_audio);
 
-        // Transcribe audio
-        println!("Transcribing audio to: {}", srt_path);
-        let transcript_config = transcript::TranscriptConfig::default();
-        let transcribe_start = std::time::Instant::now();
-        transcript::transcribe_audio(
-            Path::new(&compressed_audio),
-            Path::new(&srt_path),
-            &transcript_config,
-        )
-        .await?;
-        metrics::record("transcribe", transcribe_start.elapsed());
-        println!("Transcription completed successfully");
-
-        let captioned_video = format!("{}/captioned_video.mp4", output_dir);
-        let final_video = format!("{}/final_output.mp4", output_dir);
-
-        // Burn captions into the video
-        println!("Burning captions into video...");
-        let caption_style = audio::CaptionStyle::default();
-        metrics::time("burn_captions", || {
-            audio::burn_captions(
-                &processed_video,
-                &srt_path,
-                &captioned_video,
-                Some(caption_style),
+            println!("Transcribing audio to: {}", srt_path);
+            let transcript_config = transcript::TranscriptConfig::default();
+            let transcribe_start = std::time::Instant::now();
+            transcript::transcribe_audio(
+                Path::new(&compressed_audio),
+                Path::new(&srt_path),
+                &transcript_config,
             )
-        })?;
-        println!("Captions burned successfully");
+            .await?;
+            metrics::record("transcribe", transcribe_start.elapsed());
+            println!("Transcription completed successfully");
+        }
 
-        // Add audio to the final video
+        let captions = fs::read(&srt_path).with_context(|| format!("Reading captions from {srt_path}"))?;
+        let captioned_video = if captions_are_blank(&captions) {
+            processed_video
+        } else {
+            let captioned_video = format!("{}/captioned_video.mp4", output_dir);
+            println!("Burning captions into video...");
+            metrics::time("burn_captions", || {
+                let converted = format!("{output_dir}/transcript.ass");
+                let positioned = format!("{output_dir}/positioned-captions.ass");
+                let status = Command::new("ffmpeg")
+                    .args(["-v", "error", "-format_whitelist", "srt", "-i", &srt_path, &converted])
+                    .status()
+                    .context("converting SRT captions to ASS")?;
+                anyhow::ensure!(status.success(), "converting SRT captions to ASS failed: {status}");
+                processed.caption_layout.write_ass(Path::new(&converted), Path::new(&positioned))?;
+                audio::burn_captions(&processed_video, &positioned, &captioned_video, None)
+            })?;
+            println!("Captions burned successfully");
+            captioned_video
+        };
+
+        let final_video = format!("{}/final_output.mp4", output_dir);
         println!("Adding audio to video...");
         metrics::time("combine_av", || {
             audio::combine_video_audio(&captioned_video, &extracted_audio, &final_video)
@@ -249,7 +315,6 @@ async fn main() -> Result<()> {
             final_video
         );
 
-        // Copy final video to output_filepath if specified
         if !args.output_filepath.is_empty() {
             metrics::time("stage_out", || {
                 copy_to_output(&final_video, &args.output_filepath)

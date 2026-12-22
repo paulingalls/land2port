@@ -1,3 +1,4 @@
+use crate::caption_layout::{CaptionLayout, Placement};
 use crate::metrics;
 use crate::video_source::Timing;
 use anyhow::{Context, Result};
@@ -152,6 +153,7 @@ impl Encoder {
 /// detection while keeping all FFmpeg state on the worker thread.
 pub struct VideoSink {
     times: VecDeque<Timing>,
+    layouts: CaptionLayout,
     viewer: Viewer<'static>,
     tx: Option<SyncSender<EncodeMsg>>,
     handle: Option<JoinHandle<Result<()>>>,
@@ -197,6 +199,7 @@ impl VideoSink {
 
         Self {
             times: VecDeque::new(),
+            layouts: CaptionLayout::new(time_base),
             viewer: Viewer::default().with_window_scale(0.5),
             tx: Some(tx),
             handle: Some(handle),
@@ -229,7 +232,7 @@ impl VideoSink {
     /// not run on a background thread — while only the plain RGB bytes cross to
     /// the encoder thread. Blocks if the encoder is more than the channel bound
     /// behind.
-    pub fn write_frame(&mut self, img: Image, headless: bool) -> Result<()> {
+    pub fn write_frame(&mut self, img: Image, placement: Placement, headless: bool) -> Result<()> {
         if !headless {
             self.viewer.imshow(&img)?;
         }
@@ -260,8 +263,13 @@ impl VideoSink {
             }
             return Err(anyhow::anyhow!("encoder thread terminated early"));
         }
+        self.layouts.record(timing.pts, placement);
         self.frame_index += 1;
         Ok(())
+    }
+
+    pub fn take_caption_layout(&mut self) -> CaptionLayout {
+        self.layouts.take()
     }
 
     /// Number of frames enqueued for encoding so far.
