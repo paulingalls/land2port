@@ -111,36 +111,6 @@ def decoded_frames(output):
     return [rgb[offset:offset + frame_size] for offset in range(0, len(rgb), frame_size)]
 
 
-def caption_pixels(frame):
-    lower_quarter = frame[WIDTH * (HEIGHT * 3 // 4) * 3:]
-    return sum(
-        min(red, green, blue) > 210
-        for red, green, blue in zip(lower_quarter[::3], lower_quarter[1::3], lower_quarter[2::3])
-    )
-
-
-def assert_face(frame, top, bottom):
-    # Skin and pale eyes cluster together near the center of each layout row.
-    skin_count = 0
-    eye_rows = []
-    skin_rows = []
-    for y in range(top, bottom):
-        row = frame[y * WIDTH * 3:(y + 1) * WIDTH * 3]
-        skin = eyes = 0
-        for red, green, blue in zip(row[::3], row[1::3], row[2::3]):
-            skin += red > 140 and red - green > 28 and green - blue > 12
-            eyes += min(red, green, blue) > 185
-        skin_count += skin
-        if skin > 20:
-            skin_rows.append(y)
-        if eyes >= 4:
-            eye_rows.append(y)
-    assert skin_count > 1500 and skin_rows, f"Missing face skin in rows {top}:{bottom}"
-    center = (skin_rows[0] + skin_rows[-1]) / 2
-    assert top + (bottom - top) / 4 < center < bottom - (bottom - top) / 4, center
-    assert any(skin_rows[0] < y < center for y in eye_rows), f"Missing eyes in rows {top}:{bottom}"
-
-
 def delivery(source, srt, attempt, **options):
     result, output, runs = run_cli(source, srt, attempt, **options)
     assert result.returncode == 0, f"Exit {result.returncode}\n{result.stderr}"
@@ -266,14 +236,13 @@ def blank_delivery(source, root, name, content, *, split):
     srt.write_bytes(content)
     output = delivery(source, srt, root / name)
     run, = (root / name / "runs").iterdir()
-    assert not (run / "positioned-captions.ass").exists()
     start, end = audio_bounds(output)
     assert end > start, (start, end)
     frames = decoded_frames(output)
-    assert all(caption_pixels(frame) < 20 for frame in frames)
+    assert frames == decoded_frames(run / "processed_video.mp4"), "Blank SRT changed decoded video"
+    assert not (run / "positioned-captions.ass").exists()
     if split:
-        assert_face(frames[0], 0, HEIGHT // 2)
-        assert_face(frames[0], HEIGHT // 2, HEIGHT)
+        assert picture_layout(frames[0])[0] == "split-8-8"
 
 
 def rejected(source, srt, attempt, *, missing=False):
