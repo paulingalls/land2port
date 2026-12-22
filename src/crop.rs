@@ -601,37 +601,38 @@ pub fn calculate_crop(
     frame_height: f32,
     heads: &[&Hbb],
 ) -> Result<CropResult> {
-    match heads.len() {
-        0 => Ok(calculate_no_heads_crop(
+    let candidate = match heads.len() {
+        0 => calculate_no_heads_crop(
             frame_width,
             frame_height,
             is_graphic,
-        )),
-        1 => Ok(calculate_single_head_crop(
+        ),
+        1 => calculate_single_head_crop(
             frame_width,
             frame_height,
             heads[0],
-        )),
-        2 => Ok(calculate_two_heads_crop(
+        ),
+        2 => calculate_two_heads_crop(
             use_stack_crop,
             frame_width,
             frame_height,
             heads[0],
             heads[1],
-        )),
-        3 => Ok(calculate_three_heads_crop(
+        ),
+        3 => calculate_three_heads_crop(
             use_stack_crop,
             frame_width,
             frame_height,
             heads,
-        )),
-        4.. => Ok(calculate_four_or_more_heads_crop(
+        ),
+        4.. => calculate_four_or_more_heads_crop(
             use_stack_crop,
             frame_width,
             frame_height,
             heads,
-        )),
-    }
+        ),
+    };
+    Ok(candidate)
 }
 
 /// Calculates the bounding box that contains all given heads
