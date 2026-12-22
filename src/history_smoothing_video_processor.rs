@@ -1,6 +1,6 @@
 use crate::cli::Args;
 use crate::crop::{self, CropArea, CropResult};
-use crate::history::{CropHistory, FrameData};
+use crate::history::{CropHistory, FrameData, ResolvedTarget};
 use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
@@ -12,8 +12,7 @@ pub struct HistorySmoothingVideoProcessor {
     camera_count: usize,
     crop_before_graphic: Option<CropResult>,
     history: CropHistory,
-    confirmed: Option<CropArea>,
-    candidate: Option<(usize, CropArea)>,
+    departure_start: Option<usize>,
     last_emitted_target: Option<CropArea>,
     emitted: usize,
     pan: Option<Pan>,
@@ -54,59 +53,19 @@ impl HistorySmoothingVideoProcessor {
         Self::default()
     }
 
-    fn count_detection(&mut self, frame: &mut FrameData, threshold: f32) {
-        let CropResult::Single(target) = &frame.crop else {
-            self.candidate = None;
-            return;
-        };
-        if frame.object_count == 0 {
-            return;
-        }
-        let frames = &mut self.history;
-        let first_crop = frames.front().map(|first| &first.crop);
-        let anchor = self
-            .confirmed
-            .as_ref()
-            .or_else(|| match self.camera.as_ref().or(first_crop) {
-                Some(CropResult::Single(area)) => Some(area),
-                _ => None,
-            })
-            .cloned();
-        let supported = self.candidate.take().filter(|(_, candidate)| {
-            anchor
-                .as_ref()
-                .is_some_and(|anchor| (target.x - candidate.x).abs() < (target.x - anchor.x).abs())
-        });
-        if let Some((index, candidate)) = supported {
-            if let Some(queued) = index
-                .checked_sub(self.emitted)
-                .and_then(|i| frames.get_mut(i))
-            {
-                queued.counted = Some(candidate.clone());
-            }
-            self.confirmed = Some(candidate);
-        }
-        let anchor = self.confirmed.as_ref().or(anchor.as_ref());
-        if anchor.is_none_or(|anchor| {
-            target.is_within_percentage(anchor, frame.image.width() as f32, threshold)
-        }) {
-            frame.counted = Some(target.clone());
-            self.confirmed = Some(target.clone());
-        } else {
-            self.candidate = Some((self.emitted + frames.len(), target.clone()));
-        }
-    }
-
     fn start_pan(&self, camera: &CropArea, timing: SmoothingTiming, threshold: f32) -> Option<Pan> {
         let frames = &self.history;
-        let lost = frames[0].object_count == 0;
         let single_run = || {
-            frames.iter().enumerate().take_while(|(_, frame)| {
-                matches!(frame.crop, CropResult::Single(_)) && (frame.object_count == 0) == lost
+            frames.iter().enumerate().take_while(|(i, frame)| {
+                matches!(frame.crop, CropResult::Single(_))
+                    && frame.departure.is_none()
+                    && (*i == 0 || !frame.starts_track)
             })
         };
-        let candidates =
-            || single_run().filter_map(|(i, frame)| Some((i + 1, frame.counted.as_ref()?)));
+        let candidates = || single_run().filter_map(|(i, frame)| {
+            frames[0].counted.as_ref()?;
+            Some((i + 1, frame.counted.as_ref()?))
+        });
         let (last_interval, last) = candidates().last().or_else(|| {
             if self.travelling {
                 self.last_emitted_target.as_ref().map(|target| (1, target))
@@ -148,6 +107,32 @@ impl HistorySmoothingVideoProcessor {
     fn next_crop(&mut self, timing: SmoothingTiming, threshold: f32) -> CropResult {
         let frames = &self.history;
         let frame = &frames[0];
+        let departure = frame.departure.as_ref().and_then(|departure| {
+            if matches!(frame.crop, CropResult::Resize(_)) {
+                return None;
+            }
+            match &departure.centre {
+                CropResult::Single(area) => Some((departure.start, area)),
+                _ => unreachable!("departure must centre a single crop"),
+            }
+        });
+        if let Some((start, centre)) = departure {
+            if self.departure_start != Some(start) {
+                self.pan = match &self.camera {
+                    Some(CropResult::Single(camera)) => Some(Pan {
+                        start: camera.x,
+                        target: centre.clone(),
+                        intervals: timing.frame_rate.ceil() as usize,
+                        elapsed: 0,
+                    }),
+                    _ => None,
+                };
+                self.departure_start = Some(start);
+                self.last_emitted_target = Some(centre.clone());
+            }
+        } else if self.departure_start.take().is_some() {
+            self.pan = None;
+        }
         if let Some(target) = &frame.counted {
             self.last_emitted_target = Some(target.clone());
         }
@@ -162,7 +147,7 @@ impl HistorySmoothingVideoProcessor {
             return target;
         };
         if let (CropResult::Single(area), CropResult::Single(_)) = (camera, &target) {
-            if self.pan.is_none() {
+            if self.pan.is_none() && departure.is_none() {
                 self.pan = self.start_pan(area, timing, threshold);
             }
             if let Some(pan) = &mut self.pan {
@@ -280,10 +265,14 @@ fn select_layout(
 }
 
 impl VideoProcessor for HistorySmoothingVideoProcessor {
+    fn uses_history(&self) -> bool {
+        true
+    }
+
     fn process_frame_with_smoothing(
         &mut self,
         img: &usls::Image,
-        latest_crop: &CropResult,
+        latest: &ResolvedTarget,
         objects: &[&usls::Hbb],
         is_cut: bool,
         args: &Args,
@@ -296,15 +285,38 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             *self = Self::new();
         }
         self.timing = Some(timing);
-        let mut frame = FrameData {
-            crop: latest_crop.clone(),
+        if let Some(start) = latest.cancelled_departure {
+            for frame in &mut self.history {
+                if frame.departure.as_ref().is_some_and(|departure| departure.start == start) {
+                    frame.departure = None;
+                }
+            }
+        }
+        if let Some(departure) = latest.departure.as_ref().filter(|_| latest.departure_confirmed) {
+            for frame in self.history.iter_mut().skip(departure.start.saturating_sub(self.emitted))
+            {
+                frame.departure = Some(departure.clone());
+            }
+        }
+        let frame = FrameData {
+            crop: latest.crop.clone(),
             image: img.clone(),
-            object_count: objects.len(),
+            object_count: if latest.detected { objects.len() } else { 0 },
             centres: objects.iter().map(|object| object.cx()).collect(),
             counted: None,
+            starts_track: false,
+            departure: latest.departure.clone(),
         };
-        self.count_detection(&mut frame, args.smooth_percentage);
         self.history.push_back(frame);
+        let mut starts_track = latest.starts_track;
+        for (index, area) in &latest.supported {
+            if let Some(queued) = index.checked_sub(self.emitted).and_then(|i| self.history.get_mut(i)) {
+                queued.counted = Some(area.clone());
+                queued.starts_track = std::mem::take(&mut starts_track);
+                queued.crop = CropResult::Single(area.clone());
+                queued.object_count = queued.centres.len();
+            }
+        }
         if self.history.len() > timing.window {
             self.emit(args, viewer, timing)?;
         }

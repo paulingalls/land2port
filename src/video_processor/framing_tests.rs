@@ -23,7 +23,7 @@ fn loss_holds_subject_until_new_shot() {
         frames.extend((0..12).map(|_| Input::empty()));
         frames.extend((0..16).map(|_| Input::subject(LEFT)));
         frames.extend((0..16).map(|_| Input::empty()));
-        frames.extend((0..16).map(|_| Input::subject(RIGHT)));
+        frames.extend((0..16).map(|_| Input::subject(184.)));
         frames.extend((0..16).map(|_| Input::empty()));
         frames.push(Input {
             cut: true,
@@ -103,10 +103,11 @@ fn graphic_during_loss_preserves_full_frame() {
 
 #[test]
 fn steady_motion_stays_visible_with_a_monotone_pan() {
-    for (rate, source, travel, window, reverse) in [
-        (24_usize, SOURCE, 18, 24, false),
-        (30, (160, 96), 60, 6, true),
-        (60, SOURCE, 120, 60, false),
+    for (rate, source, travel, window, reverse, gap) in [
+        (24_usize, SOURCE, 18, 24, false, false),
+        (24, SOURCE, 18, 4, false, true),
+        (30, (160, 96), 60, 6, true, false),
+        (60, SOURCE, 120, 60, false, false),
     ] {
         let extent = source.0 as f32;
         let start = extent * if reverse { 0.9 } else { 0.1 };
@@ -114,7 +115,13 @@ fn steady_motion_stays_visible_with_a_monotone_pan() {
         let step = (end - start) / travel as f32;
         let lead = rate;
         let frames: Vec<_> = (0..lead + travel + rate)
-            .map(|i| Input::subject(start + step * i.saturating_sub(lead).min(travel) as f32))
+            .map(|i| {
+                let mut frame = Input::subject(start + step * i.saturating_sub(lead).min(travel) as f32);
+                if gap && i == lead + 8 {
+                    frame.boxes = Some(vec![]);
+                }
+                frame
+            })
             .collect();
         let pictures = render_frames(
             HistorySmoothingVideoProcessor::new(),
@@ -165,27 +172,27 @@ fn an_interrupted_pan_ends_at_the_last_confirmed_subject() {
     let mut lost: Vec<_> = (0_u32..28)
         .map(|i| Input::subject(LEFT + step * i.saturating_sub(12) as f32))
         .collect();
-    lost.extend((0..24).map(|_| Input::empty()));
+    lost.extend((0..11).map(|_| Input::empty()));
     near(*cameras(24, &lost).last().unwrap(), RIGHT);
 
     let mut graphic: Vec<_> = (0..12).map(|_| Input::subject(LEFT)).collect();
-    graphic.extend((0..2).map(|_| Input::subject(RIGHT)));
+    graphic.extend((0..15).map(|_| Input::subject(RIGHT)));
     graphic.extend((0..12).map(|_| Input {
         graphic: true,
         ..Input::empty()
     }));
     graphic.extend((0..12).map(|_| Input::subject(RIGHT)));
-    for &camera in &cameras(60, &graphic)[26..] {
+    for &camera in &cameras(60, &graphic)[39..] {
         near(camera, RIGHT);
     }
 }
 
 #[test]
 fn reacquisition_takes_time_without_a_single_frame_snap() {
-    for (rate, window) in [(24, 24), (30, 4), (60, 1)] {
+    for (rate, window) in [(24_usize, 24), (30, 4), (60, 1)] {
         for short_tail in [false, true] {
             let return_frame = rate * 2;
-            let tail = if short_tail { 3 } else { rate * 2 };
+            let tail = if short_tail { rate.div_ceil(4) + 2 } else { rate * 2 };
             let frames: Vec<_> = (0..return_frame + tail)
                 .map(|i| {
                     if i < rate {
@@ -208,6 +215,11 @@ fn reacquisition_takes_time_without_a_single_frame_snap() {
             );
             for &camera in &cameras[rate..return_frame] {
                 near(camera, LEFT);
+            }
+            if window >= rate.div_ceil(4) && !short_tail {
+                for (i, &camera) in cameras[return_frame..return_frame + window].iter().enumerate() {
+                    near(camera, LEFT + (RIGHT - LEFT) * (i + 1) as f32 / (window + 1) as f32);
+                }
             }
             let departed = cameras
                 .iter()
@@ -291,50 +303,55 @@ fn quiet_subject_and_isolated_outlier_do_not_move_camera() {
 #[test]
 fn loss_holds_the_selected_layout() {
     for (stack, flags) in [(true, &["--use-stack-crop"][..]), (false, &[][..])] {
-        let mut frames: Vec<_> = (0..12)
-            .map(|_| Input {
-                centres: vec![LEFT, RIGHT],
-                ..Input::empty()
-            })
-            .collect();
-        frames.extend((0..8).map(|_| Input::empty()));
-        frames.push(Input::subject(LEFT));
-        frames.extend((0..12).map(|_| Input::empty()));
-        let graphic = frames.len();
-        if stack {
-            frames.extend((0..12).map(|_| Input {
-                graphic: true,
-                ..Input::empty()
-            }));
-            frames.extend((0..12).map(|_| Input::empty()));
-        }
-        let panes = render_frames(
-            HistorySmoothingVideoProcessor::new(),
-            SOURCE,
-            24,
-            WINDOW,
-            flags,
-            &frames,
-            |p| (p.row(72)[54], p.row(168)[54]),
-        );
-        let held = panes[12..graphic]
-            .iter()
-            .chain(panes.iter().skip(graphic + 12));
-        for &(top, bottom) in held {
+        for (history, window) in [(true, WINDOW), (false, WINDOW), (false, 0)] {
+            let left = if stack { 4. } else { LEFT };
+            let mut frames: Vec<_> = (0..12)
+                .map(|_| Input {
+                    centres: vec![left, RIGHT],
+                    ..Input::empty()
+                })
+                .collect();
+            frames.extend((0..8).map(|_| Input::empty()));
+            if history {
+                frames.push(Input::subject(left));
+            }
+            frames.extend((0..52).map(|_| Input::empty()));
+            let graphic = frames.len();
             if stack {
-                assert!(
-                    top < 95 && bottom > 145,
-                    "expected left and right panes: {top}, {bottom}"
-                );
+                frames.extend((0..12).map(|_| Input {
+                    graphic: true,
+                    ..Input::empty()
+                }));
+                frames.extend((0..12).map(|_| Input::empty()));
+            }
+
+            let measure = |p: super::render_tests::Picture<'_>| (p.row(72)[54], p.row(168)[54]);
+            let panes = if history {
+                render_frames(HistorySmoothingVideoProcessor::new(), SOURCE, 24, window,
+                    flags, &frames, measure)
             } else {
-                assert!(
-                    top.abs_diff(panes[11].0) <= 3,
-                    "single target moved after loss"
-                );
-                assert!(
-                    bottom < 10,
-                    "single crop should have a black lower border: {bottom}"
-                );
+                render_frames(SimpleSmoothingVideoProcessor::new(), SOURCE, 24, window,
+                    flags, &frames, measure)
+            };
+            let held = panes[12..graphic]
+                .iter()
+                .chain(panes.iter().skip(graphic + 12));
+            for &(top, bottom) in held {
+                if stack {
+                    assert!(
+                        top < 95 && bottom > 145,
+                        "expected left and right panes: {top}, {bottom}"
+                    );
+                } else {
+                    assert!(
+                        top.abs_diff(panes[11].0) <= 3,
+                        "single target moved after loss"
+                    );
+                    assert!(
+                        bottom < 10,
+                        "single crop should have a black lower border: {bottom}"
+                    );
+                }
             }
         }
     }

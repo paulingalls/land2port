@@ -2,7 +2,7 @@ use crate::caption_layout::CaptionLayout;
 use crate::cli::Args;
 use crate::config;
 use crate::crop;
-use crate::history::ShotTarget;
+use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
 use crate::metrics;
 use crate::still_faces::{DetectedFrame, StillFaces};
@@ -65,16 +65,16 @@ fn render_frame(
     viewer: &mut VideoSink,
     timing: SmoothingTiming,
 ) -> Result<()> {
-    let latest_crop = target.resolve(
-        objects, is_graphic, is_cut, img.width() as f32, img.height() as f32, args,
+    let history_window = if processor.uses_history() { timing.window } else { 0 };
+    let latest = target.resolve(
+        objects, is_graphic, is_cut, img, args, timing.frame_rate, history_window,
     )?;
-    // Print debug information
-    processor.print_debug_info(objects, &latest_crop, is_graphic);
+    processor.print_debug_info(objects, &latest.crop, is_graphic);
 
     if timing.window > 0 {
         processor.process_frame_with_smoothing(
             img,
-            &latest_crop,
+            &latest,
             objects,
             is_cut,
             args,
@@ -84,7 +84,7 @@ fn render_frame(
     } else {
         video_processor_utils::process_and_display_crop(
             img,
-            &latest_crop,
+            &latest.crop,
             viewer,
             args.headless,
         )?;
@@ -228,10 +228,14 @@ pub trait VideoProcessor {
     }
 
     /// Processes a single frame with smoothing logic (to be implemented by concrete processors)
+    fn uses_history(&self) -> bool {
+        false
+    }
+
     fn process_frame_with_smoothing(
         &mut self,
         img: &usls::Image,
-        latest_crop: &crop::CropResult,
+        latest: &ResolvedTarget,
         objects: &[&usls::Hbb],
         is_cut: bool,
         args: &Args,
@@ -297,3 +301,6 @@ mod render_tests;
 
 #[cfg(test)]
 mod framing_tests;
+
+#[cfg(test)]
+mod departure_tests;

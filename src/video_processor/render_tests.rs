@@ -22,16 +22,25 @@ fn render_cuts(
     let img = usls::Image::from(RgbImage::from_fn(320, 72, |x, _| {
         Rgb([if x >= stripe { 255 } else { 0 }; 3])
     }));
-    let detection = usls::Hbb::from_xywh(0., 0., 10., 10.);
+    let mut target = ShotTarget::default();
     let timing = SmoothingTiming {
         window: 4,
         frame_rate: 6.,
     };
     for &(x, cut) in positions {
-        let crop = crop::CropResult::Single(crop::CropArea::new(x, 0., 54., 72.));
-        processor
-            .process_frame_with_smoothing(&img, &crop, &[&detection], cut, &args, &mut sink, timing)
-            .unwrap();
+        let detection = usls::Hbb::from_xywh(x + 23., 0., 8., 8.);
+        render_frame(
+            &mut processor,
+            &mut target,
+            &img,
+            &[&detection],
+            false,
+            cut,
+            &args,
+            &mut sink,
+            timing,
+        )
+        .unwrap();
     }
     processor.finalize_processing(&args, &mut sink).unwrap();
     sink.finalize().unwrap();
@@ -79,6 +88,7 @@ fn new_scene_cannot_steer_buffered_frames_from_the_old_scene() {
 
 pub(super) struct Input {
     pub centres: Vec<f32>,
+    pub boxes: Option<Vec<(f32, f32)>>,
     pub cut: bool,
     pub graphic: bool,
 }
@@ -87,6 +97,7 @@ impl Input {
     pub(super) fn subject(x: f32) -> Self {
         Self {
             centres: vec![x],
+            boxes: None,
             cut: false,
             graphic: false,
         }
@@ -95,6 +106,7 @@ impl Input {
     pub(super) fn empty() -> Self {
         Self {
             centres: vec![],
+            boxes: None,
             cut: false,
             graphic: false,
         }
@@ -123,7 +135,7 @@ impl Picture<'_> {
     }
 
     pub(super) fn identity(&self) -> usize {
-        (0..7)
+        (0..8)
             .map(|bit| {
                 let row = self.row(self.width / 9 + (bit * 4 + 2) * 4 / 3);
                 usize::from(row[self.width / 2] > 128) << bit
@@ -158,7 +170,7 @@ pub(super) fn render_frames<T>(
     let mut target = ShotTarget::default();
     for (index, frame) in frames.iter().enumerate() {
         let image = usls::Image::from(RgbImage::from_fn(width, height, |x, y| {
-            let value = if y < 28 {
+            let value = if y < 32 {
                 if index & (1 << (y / 4)) == 0 { 16 } else { 240 }
             } else if y >= height * 3 / 5
                 && y < height * 7 / 10
@@ -173,10 +185,13 @@ pub(super) fn render_frames<T>(
             };
             Rgb([value; 3])
         }));
-        let objects: Vec<_> = frame
-            .centres
-            .iter()
-            .map(|&x| usls::Hbb::from_xywh(x - 4., height as f32 / 2., 8., 8.))
+        let boxes = frame
+            .boxes
+            .clone()
+            .unwrap_or_else(|| frame.centres.iter().map(|&x| (x, 8.)).collect());
+        let objects: Vec<_> = boxes
+            .into_iter()
+            .map(|(x, size)| usls::Hbb::from_xywh(x - size / 2., height as f32 / 2., size, size))
             .collect();
         let objects: Vec<_> = objects.iter().collect();
         render_frame(
@@ -223,4 +238,72 @@ pub(super) fn render_frames<T>(
         .chunks_exact(pixels_per_frame)
         .map(|pixels| measure(Picture { pixels, width }))
         .collect()
+}
+
+#[test]
+fn unrelated_far_faces_cannot_confirm_each_other() {
+    for initial in [Some(41.), None] {
+        let frames: Vec<_> = (0..75)
+            .map(|i| match i {
+                0..=23 => initial.map_or_else(Input::empty, Input::subject),
+                26 => Input::subject(150.),
+                36 => Input::subject(145.),
+                46..=49 => Input::subject(160.),
+                55 => Input::subject(120.),
+                _ => Input::empty(),
+            })
+            .collect();
+        let cameras = render_frames(
+            HistorySmoothingVideoProcessor::new(),
+            (192, 108),
+            24,
+            24,
+            &[],
+            &frames,
+            |p| p.camera(192),
+        );
+        for (i, camera) in cameras.into_iter().enumerate() {
+            let expected = initial.unwrap_or(96.);
+            assert!(
+                (camera - expected).abs() < 2.,
+                "frame {i}: {camera} vs {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sparse_far_target_needs_half_the_frames() {
+    for interval in [2, 3] {
+        let frames: Vec<_> = (0..72)
+            .map(|i| match i {
+                0..=23 => Input::subject(41.),
+                36..=59 if (i - 36) % interval == 0 => Input::subject(132. + (i - 36) as f32),
+                _ => Input::empty(),
+            })
+            .collect();
+        let cameras = render_frames(
+            HistorySmoothingVideoProcessor::new(),
+            (192, 108),
+            24,
+            24,
+            &[],
+            &frames,
+            |p| p.camera(192),
+        );
+        if interval == 2 {
+            assert!(
+                cameras[..36]
+                    .iter()
+                    .all(|&camera| (camera - 41.).abs() < 2.)
+            );
+            assert!(cameras[36] > 43., "first observation did not start the pan");
+            assert!(
+                cameras[71] > 145.,
+                "alternating observations did not sustain the pan"
+            );
+        } else {
+            assert!(cameras.into_iter().all(|camera| (camera - 41.).abs() < 2.));
+        }
+    }
 }
