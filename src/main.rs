@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod audio;
+mod caption_layout;
 mod cli;
 #[cfg(test)]
 mod cli_tests;
@@ -239,7 +240,7 @@ async fn main() -> Result<()> {
         };
 
     // Choose processor based on object type and smoothing preference
-    let video_origin = metrics::time("process_video", || {
+    let processed = metrics::time("process_video", || {
         if args.use_simple_smoothing {
             let mut processor =
                 simple_smoothing_video_processor::SimpleSmoothingVideoProcessor::new();
@@ -260,7 +261,7 @@ async fn main() -> Result<()> {
             audio::extract_audio(
                 &args.source,
                 &extracted_audio,
-                video_origin,
+                processed.origin,
                 audio::video_duration(&processed_video)?,
             )
         })?;
@@ -292,7 +293,15 @@ async fn main() -> Result<()> {
             let captioned_video = format!("{}/captioned_video.mp4", output_dir);
             println!("Burning captions into video...");
             metrics::time("burn_captions", || {
-                audio::burn_captions(&processed_video, &srt_path, &captioned_video, None)
+                let converted = format!("{output_dir}/transcript.ass");
+                let positioned = format!("{output_dir}/positioned-captions.ass");
+                let status = Command::new("ffmpeg")
+                    .args(["-v", "error", "-i", &srt_path, &converted])
+                    .status()
+                    .context("converting SRT captions to ASS")?;
+                anyhow::ensure!(status.success(), "converting SRT captions to ASS failed: {status}");
+                processed.caption_layout.write_ass(Path::new(&converted), Path::new(&positioned))?;
+                audio::burn_captions(&processed_video, &positioned, &captioned_video, None)
             })?;
             println!("Captions burned successfully");
             captioned_video

@@ -5,75 +5,54 @@ import os
 import struct
 import subprocess
 import tempfile
+import sys
 from fractions import Fraction
 from pathlib import Path
 
-WIDTH, HEIGHT = 360, 640
+sys.dont_write_bytecode = True
+from caption_frames import HEIGHT, WIDTH, assert_caption, bands, foreground, picture_layout, portrait_source
 SAMPLE_RATE = 48_000
 CUE_START, CUE_END = Fraction(3, 10), Fraction(9, 10)
 SRT = b"1\n00:00:00,300 --> 00:00:00,900\nLOCAL CAPTION\n"
-
-
-def face_pixel(x, y, centers):
-    color = (96, 110, 120)
-    for center_x in centers:
-        horizontal = (x - center_x) / 65
-        vertical = (y - 140) / 65
-        if abs(horizontal) < 1.5 and 1.05 + 0.25 * horizontal**2 < vertical < 3:
-            color = (40, 50, 90)
-        if abs(horizontal) < 0.38 and 0.8 < vertical < 1.4:
-            color = (190, 140, 115)
-        head = (horizontal / 0.78)**2 + (vertical / 1.05)**2
-        hair = (horizontal / 0.9)**2 + ((vertical + 0.15) / 1.12)**2
-        if hair < 1 and vertical < 0.1:
-            color = (45, 30, 22)
-        if head < 1 and vertical > -0.62 + 0.25 * horizontal**2:
-            shade = 1 - 0.35 * max(0, horizontal * 0.7 + vertical * 0.3) - 0.15 * head
-            color = tuple(int(channel * shade) for channel in (224, 172, 142))
-            for eye_center in (-0.32, 0.32):
-                eye_x = horizontal - eye_center
-                eye_y = vertical + 0.12
-                if (eye_x / 0.17)**2 + (eye_y / 0.085)**2 < 1:
-                    color = (240, 238, 235)
-                if (eye_x / 0.075)**2 + (eye_y / 0.08)**2 < 1:
-                    color = (35, 25, 20)
-                if abs(eye_x) < 0.2 and abs(vertical + 0.32 - 0.25 * eye_x**2) < 0.035:
-                    color = (50, 34, 26)
-            if 0 < horizontal < 0.11 * (vertical + 0.15) / 0.5 + 0.02 and -0.05 < vertical < 0.32:
-                color = tuple(int(channel * 0.86) for channel in color)
-            if (horizontal / 0.13)**2 + ((vertical - 0.33) / 0.05)**2 < 1:
-                color = (165, 110, 92)
-            if (horizontal / 0.27)**2 + ((vertical - 0.58) / 0.075)**2 < 1:
-                color = (176, 72, 72)
-            if abs(horizontal) < 0.25 and abs(vertical - 0.58) < 0.012:
-                color = (95, 35, 38)
-    return color
 
 
 def command(*args):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE, timeout=120).stdout
 
 
-def fixture(directory, name, centers):
-    image = directory / f"{name}.ppm"
-    source = directory / f"{name}.mov"
-    rgb = bytearray()
-    for y in range(360):
-        for x in range(640):
-            rgb.extend(face_pixel(x, y, centers))
-    image.write_bytes(b"P6\n640 360\n255\n" + rgb)
+def slate_source(directory):
+    image = directory / "slate.ppm"
     command(
-        "ffmpeg", "-v", "error", "-loop", "1", "-framerate", "6", "-i", image,
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=gray:s=640x360",
+        "-vf", "drawtext=font=Arial:text=LOCAL NEWS REPORT:fontsize=44:fontcolor=white:x=40:y=140",
+        "-frames:v", "1", image,
+    )
+    return image
+
+
+def fixture(directory, name, shots, *, fast=False):
+    source = directory / f"{name}.mov"
+    sequence = directory / f"{name}-frames"
+    sequence.mkdir()
+    index = 0
+    for image, count in shots:
+        for _ in range(count):
+            (sequence / f"{index:03d}.ppm").symlink_to(image)
+            index += 1
+    rate = "60" if fast else "6"
+    pts = r"if(gte(N\,2)\,N+108\,N)" if fast else r"PTS+12+2*gte(N\,6)+3*gte(N\,11)"
+    audio = "anull" if fast else "adelay=500:all=1,asetpts=PTS+2.25/TB"
+    command(
+        "ffmpeg", "-v", "error", "-framerate", rate, "-i", sequence / "%03d.ppm",
         "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=1",
-        "-vf", r"setpts=PTS+12+2*gte(N\,6)+3*gte(N\,11)",
-        "-af", "adelay=500:all=1,asetpts=PTS+2.25/TB", "-frames:v", "12",
-        "-fps_mode", "passthrough", "-c:v", "libx264", "-bf", "3",
+        "-vf", f"setpts={pts}", "-af", audio, "-fps_mode", "passthrough",
+        "-c:v", "libx264", "-bf", "3", "-video_track_timescale", "15360",
         "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", source,
     )
     return source
 
 
-def run_cli(source, srt, attempt, *, device="cpu:0", stack=True):
+def run_cli(source, srt, attempt, *, device="cpu:0", stack=True, flags=()):
     attempt.mkdir()
     output, runs = attempt / "delivered.mp4", attempt / "runs"
     env = os.environ.copy()
@@ -81,11 +60,13 @@ def run_cli(source, srt, attempt, *, device="cpu:0", stack=True):
     env["LAND2PORT_RUNS_DIR"] = str(runs)
     # Without --quiet, cargo echoes the arguments to stderr and hides a missing path.
     cli = [
-        "cargo", "run", "--quiet", "--locked", "--release", "--", "--headless",
+        "cargo", "run", "--quiet", "--locked", "--release", "--",
+        "--headless",
         "--device", device, "--object", "face", "--object-prob-threshold", "0.4",
         "--source", str(source), "--captions-file", str(srt),
         "--output-filepath", str(output),
     ]
+    cli.extend(flags)
     if stack:
         cli.append("--use-stack-crop")
     result = subprocess.run(cli, env=env, capture_output=True, text=True, timeout=180)
@@ -169,13 +150,11 @@ def delivery(source, srt, attempt, **options):
     return output
 
 
-def captioned_delivery(source, srt, attempt, **options):
-    srt.write_bytes(SRT)
-    output = delivery(source, srt, attempt, **options)
+def assert_video_clock(source, output, *, exact=False):
     _, source_tick, source_times, source_tail = video_clock(source)
     stream, output_tick, times, tail = video_clock(output)
     expected = [time - source_times[0] for time in source_times]
-    tolerance = max(source_tick, output_tick)
+    tolerance = 0 if exact else max(source_tick, output_tick)
     expected_end = expected[-1] + source_tail
     assert len(times) == len(expected), times
     assert all(abs(a - b) <= tolerance for a, b in zip(times, expected)), (times, expected)
@@ -183,14 +162,11 @@ def captioned_delivery(source, srt, attempt, **options):
     stream_end = (int(stream["start_pts"]) + int(stream["duration_ts"])) * output_tick
     assert abs(stream_end - expected_end) <= tolerance, (stream_end, expected_end)
 
-    frames = decoded_frames(output)
-    assert len(frames) == len(times)
-    counts = [caption_pixels(frame) for frame in frames]
-    visible = [CUE_START <= time < CUE_END for time in expected]
-    assert any(visible) and not visible[0] and not visible[-1]
-    assert all(count > 100 if cue else count < 20 for count, cue in zip(counts, visible)), counts
-    assert_face(frames[0], 0, HEIGHT)
+    return expected, expected_end
 
+
+def assert_audio_clock(source, output, expected_end):
+    _, _, source_times, _ = video_clock(source)
     pcm = command(
         "ffmpeg", "-v", "error", "-i", output, "-map", "0:a:0",
         "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "-",
@@ -208,10 +184,89 @@ def captioned_delivery(source, srt, attempt, **options):
     )
 
 
+def srt_time(milliseconds):
+    seconds, millis = divmod(milliseconds, 1000)
+    minutes, second = divmod(seconds, 60)
+    hour, minute = divmod(minutes, 60)
+    return f"{hour:02}:{minute:02}:{second:02},{millis:03}"
+
+
+def reference_frames(clean, srt, directory):
+    # Burn the original SRT with the production defaults as the glyph oracle.
+    reference = directory / "reference.mp4"
+    command(
+        "ffmpeg", "-v", "error", "-i", clean,
+        "-vf", f"subtitles={srt}:force_style='FontName=Arial,FontSize=8,"
+        "PrimaryColour=&HFFFFFF,Alignment=2,MarginV=20,OutlineColour=&H000000,"
+        "Outline=1,BorderStyle=1'",
+        "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-bf", "0", reference,
+    )
+    return decoded_frames(reference)
+
+
+def placement_delivery(source, root, name, expected_layouts, *, cue=SRT, lines=1,
+                       flags=(), exact=False, audio=False):
+    requested = root / f"{name}.srt"
+    original = root / ("editor's cue: local.srt" if name == "single" else requested.name)
+    original.write_bytes(cue)
+    if original != requested:
+        requested.write_bytes(cue)
+    attempt = root / name
+    output = delivery(source, original, attempt, flags=flags)
+    expected_times, end = assert_video_clock(source, output, exact=exact)
+    if audio:
+        assert_audio_clock(source, output, end)
+    run, = (attempt / "runs").iterdir()
+    clean = run / "processed_video.mp4"
+    frames = decoded_frames(output)
+    uncaptained = decoded_frames(clean)
+    reference = reference_frames(clean, requested, attempt)
+    assert len(frames) == len(uncaptained) == len(reference) == len(expected_times)
+
+    layouts = [picture_layout(frame) for frame in uncaptained]
+    transitions = [layout[0] for index, layout in enumerate(layouts)
+                   if index == 0 or layout[0] != layouts[index - 1][0]]
+    assert transitions == expected_layouts, (name, transitions, expected_layouts)
+    visible = []
+    most_lines = 0
+    for index, (frame, before, original_frame, layout) in enumerate(
+        zip(frames, uncaptained, reference, layouts)
+    ):
+        mask = foreground(frame, before)
+        ref = foreground(original_frame, before)
+        active = CUE_START <= expected_times[index] < CUE_END if cue == SRT else True
+        visible.append(active)
+        try:
+            if active:
+                line_count = lines
+                if lines is None:
+                    line_count = len(bands((y for _, y in ref), gap=2))
+                    most_lines = max(most_lines, line_count)
+                assert_caption(mask, ref, layout, line_count)
+            else:
+                assert not mask and not ref, (len(mask), len(ref))
+        except AssertionError as error:
+            raise AssertionError(f"{name} frame {index} at {expected_times[index]}: {error}") from error
+    assert any(visible)
+    assert lines is not None or most_lines >= 2, "the reference never showed several lines"
+    positioned = run / "positioned-captions.ass"
+    assert positioned.is_file() and "[Events]" in positioned.read_text(), "missing positioned ASS"
+    print(f"Verified {name} on {len(frames)} decoded frames", flush=True)
+
+
+def continuous_cue(source, text="LOCAL CAPTION"):
+    _, _, times, tail = video_clock(source)
+    milliseconds = (times[-1] - times[0] + tail) * 1000
+    end = -(-milliseconds.numerator // milliseconds.denominator)
+    return f"1\n00:00:00,000 --> {srt_time(end)}\n{text}\n".encode()
+
+
 def blank_delivery(source, root, name, content, *, split):
     srt = root / f"{name}.srt"
     srt.write_bytes(content)
     output = delivery(source, srt, root / name)
+    run, = (root / name / "runs").iterdir()
+    assert not (run / "positioned-captions.ass").exists()
     start, end = audio_bounds(output)
     assert end > start, (start, end)
     frames = decoded_frames(output)
@@ -237,14 +292,56 @@ def rejected(source, srt, attempt, *, missing=False):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        single = fixture(root, "single", (120,))
-        pair = fixture(root, "pair", (120, 520))
+        one = portrait_source(root, "one", [(120, 65)])
+        two = portrait_source(root, "two", [(120, 65), (520, 65)])
+        cut = portrait_source(root, "cut", [(120, 65), (520, 65)], checker=True)
+        three_wide = [(104, 68), (320, 60), (536, 56)]
+        three_narrow = [(104, 56), (320, 60), (536, 68)]
+        single = fixture(root, "single", [(one, 12)])
+        pair = fixture(root, "pair", [(two, 12)])
+        resize = fixture(root, "resize", [(slate_source(root), 12)])
+        low = fixture(root, "low", [(portrait_source(root, "low", three_narrow), 12)])
+        high = fixture(root, "high", [(portrait_source(root, "high", three_wide), 12)])
+        across = fixture(root, "across", [(one, 10), (two, 10), (one, 10)])
+        brief = fixture(root, "brief", [(one, 10), (two, 3), (one, 9)])
+        edited = fixture(root, "edited", [(one, 10), (cut, 3), (one, 9)])
+        fast = fixture(root, "fast", [(one, 1), (two, 2), (one, 1)], fast=True)
+        assert video_clock(fast)[2] == [Fraction(n, 60) for n in (0, 1, 110, 111)]
+        words = "one calm morning we walked along the river and watched the light move over the water while birds sang softly in the tall trees"
+        assert len(words.split()) == 24
         undecodable = root / "invalid.mov"
         undecodable.touch()
+
+        def place(source, name, layouts, **options):
+            def run():
+                placement_delivery(source, root, name, layouts, **options)
+            return run
+
+        box_split_box = ["single", "split-8-8", "single"]
         cases = [
-            ("caption", lambda: captioned_delivery(
-                single, root / "editor's cue: local.srt", root / "caption",
-            )),
+            ("single", place(single, "single", ["single"], audio=True)),
+            ("resize", place(resize, "resize", ["resize"], flags=("--keep-text",))),
+            ("split-8-8", place(pair, "split-8-8", ["split-8-8"])),
+            ("split-6-10", place(low, "split-6-10", ["split-6-10"],
+                                  cue=continuous_cue(low, "LOCAL, CAPTION\n<i>Italic line</i>"), lines=2,
+                                  flags=("--smooth-duration", "0", "--scale", "n"))),
+            ("split-10-6", place(high, "split-10-6", ["split-10-6"],
+                                  cue=continuous_cue(high, words), lines=None,
+                                  flags=("--smooth-duration", "0", "--scale", "n"))),
+            # Positioned events skip libass collision handling, so overlaps can overprint.
+            ("overlapping-cues", place(pair, "overlapping-cues", ["split-8-8"],
+                                       cue=continuous_cue(pair)
+                                       + b"\n2\n00:00:00,300 --> 00:00:00,900\n<i>SECOND SPEAKER TALKING\n",
+                                       lines=None)),
+            # FFmpeg rounds a cue's start and duration apart, so 1.331 ends at 1.34 but starts at 1.33.
+            ("adjoining-cues", place(single, "adjoining-cues", ["single"],
+                                     cue=b"1\n00:00:00,000 --> 00:00:00,405\nFIRST CUE\n"
+                                     b"\n2\n00:00:00,405 --> 00:00:01,331\nSECOND CUE\n"
+                                     b"\n3\n00:00:01,331 --> 00:00:09,000\nTHIRD CUE\n")),
+            ("cue-across-change", place(across, "cue-across-change", box_split_box,
+                                        cue=continuous_cue(across))),
+            ("60fps-change", place(fast, "60fps-change", box_split_box, cue=continuous_cue(fast),
+                                   flags=("--smooth-duration", "0"), exact=True)),
             ("empty", lambda: blank_delivery(pair, root, "empty", b"", split=True)),
             ("whitespace", lambda: blank_delivery(
                 single, root, "whitespace", b" \r\n\t\n", split=False,
@@ -254,6 +351,14 @@ if __name__ == "__main__":
             )),
             ("missing", lambda: rejected(single, root / "missing.srt", root / "missing", missing=True)),
         ]
+        for mode, flags in (("history", ()), ("simple", ("--use-simple-smoothing",)),
+                            ("zero", ("--smooth-duration", "0"))):
+            name = f"brief-{mode}"
+            cases.append((name, place(brief, name, ["single"] if mode == "history" else box_split_box,
+                                      cue=continuous_cue(brief), flags=flags, audio=True)))
+            name = f"cut-{mode}"
+            cases.append((name, place(edited, name, box_split_box, cue=continuous_cue(edited),
+                                      flags=flags, audio=True)))
         for name, content in [
             ("junk", b"Leading junk\n" + SRT),
             ("no-text", b"1\n00:00:00,300 --> 00:00:00,900\n"),

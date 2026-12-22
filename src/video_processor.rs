@@ -1,3 +1,4 @@
+use crate::caption_layout::CaptionLayout;
 use crate::cli::Args;
 use crate::config;
 use crate::crop;
@@ -40,10 +41,14 @@ impl DetectedFrame {
     }
 }
 
-/// Base trait for video processors that handle cropping with different smoothing strategies
+pub struct ProcessedVideo {
+    /// Source time corresponding to output time zero, in seconds.
+    pub origin: f64,
+    pub caption_layout: CaptionLayout,
+}
+
 pub trait VideoProcessor {
-    /// Returns the source time corresponding to output time zero, in seconds.
-    fn process_video(&mut self, args: &Args, processed_video: &str) -> Result<f64> {
+    fn process_video(&mut self, args: &Args, processed_video: &str) -> Result<ProcessedVideo> {
         let config = config::build_config(args)?;
         let mut model = YOLO::new(config.commit()?)?;
 
@@ -208,7 +213,10 @@ pub trait VideoProcessor {
 
         perf_chart();
 
-        Ok(origin.unwrap_or(0) as f64 * f64::from(source.time_base))
+        Ok(ProcessedVideo {
+            origin: origin.unwrap_or(0) as f64 * f64::from(source.time_base),
+            caption_layout: viewer.take_caption_layout(),
+        })
     }
 
     /// Processes a single frame with smoothing logic (to be implemented by concrete processors)

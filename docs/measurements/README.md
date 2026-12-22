@@ -20,5 +20,17 @@ a boxed crop, plus a look at one frame per clip.
 
 ## captions.tsv
 
-Not recorded yet. Columns: `date`, `layout`, `placed` (`yes` or `no`), read from
-decoded output.
+Run `sh .githooks/check.sh release` from the repository root. The caption suite
+repeats all six milestone cases on every release run. It measures the black
+bands, pane contents and seam in the decoded crop, then measures caption
+foreground in the delivered picture against the crop and a direct SRT burn.
+
+The 2026-12-21 rows come from the synthetic Single, Resize, three seam heights
+and box–split–box deliveries. Representative frames on both sides of each
+layout change were inspected, along with the multiline italic cue and the
+24-word wrapped cue. A separate local sample showed the move between the
+bottom border and the seam on untuned footage.
+
+After a green release run, append one dated row per verified layout to
+`captions.tsv`. The columns are `date`, `layout` and `placed` (`yes` or `no`).
+The milestone uses the latest row for each layout.

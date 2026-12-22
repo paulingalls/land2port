@@ -17,6 +17,8 @@ Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 shot's opening → `crop::calculate_crop` returns `Single`, `Stacked` or `Resize`
 → a smoother picks the crop → `image::create_cropped_image` renders →
 `video_sink` encodes on its own thread and pairs each frame with its queued time.
+The sink records caption placement changes on that clock using the seam reported
+by the renderer. `caption_layout` splits converted ASS cues at those changes.
 With either caption flag, `main.rs` extracts aligned audio, burns in captions
 and muxes the audio back. `--captions-file` stages a local SRT before video
 processing and skips burn-in for blank files. `--add-captions` obtains the SRT
@@ -27,7 +29,7 @@ from Whisper after audio extraction.
 | Surface | Harness | Not covered |
 |---|---|---|
 | CLI conversion | `python3 .githooks/smoke.py` checks size, frame count, times and damaged input on CPU. `python3 .githooks/captions.py` checks subject framing and split layout using decoded pixels from synthetic faces | Real footage and accelerated providers |
-| Captions and audio | `python3 .githooks/captions.py` checks local SRT cues, audio alignment, frame times and input errors through the CLI. `cargo test --release audio::` covers audio extraction, MP3 alignment and mux limits | Paid API transcription has no end-to-end test |
+| Captions and audio | `python3 .githooks/captions.py` checks decoded caption placement through layout changes, local SRT cues, audio alignment, frame times and input errors through the CLI. `cargo test --release audio::` covers audio extraction, MP3 alignment and mux limits | Paid API transcription has no end-to-end test |
 | Preview window (no `--headless`) | None | All of it |
 | Cloud Run, CUDA, TensorRT | None automated; `deploy/` and `bench/run-bench-cloud.sh` by hand, with approval | All of it |
 
