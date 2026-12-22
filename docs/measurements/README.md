@@ -25,6 +25,12 @@ per second by eye using the rule above and scaled the judgments to delivered
 frames. Detection time rose from about 11 to 19 ms per frame during collection
 for an unknown reason, so the recorded wall times cannot serve as a speed baseline.
 
+The 2026-12-22 rows are the same six excerpts at `ad3e617`, now `tuned` because
+they checked that change. The judge viewed every sample whose picture differed
+from v0.2.0 and carried the other judgments over. The concert gained about 36
+frames. The street protest lost about 35, mostly to a split layout that is now
+held while its faces are undetected and shows nearly the same view twice.
+
 ## captions.tsv
 
 Run `sh .githooks/check.sh release` from the repository root. The caption suite
