@@ -4,4 +4,6 @@ Bump: minor
 
 Captions now sit on the split in stacked layouts, and stay in the bottom border otherwise. A caption moves on the frame where the layout changes. This applies to `--add-captions` too.
 
+A blank transcript from `--add-captions` now delivers the video without captions instead of failing after the paid call.
+
 Release steps: none.
