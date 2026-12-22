@@ -137,13 +137,15 @@ def assert_caption(mask, reference, layout, lines):
         assert abs((min(ys) + max(ys)) / 2 - seam) <= HEIGHT * 0.02, (
             name, seam, min(ys), max(ys)
         )
-        reference_top = min(y for _, y in reference)
-        offsets = range(min(ys) - reference_top - 2, min(ys) - reference_top + 3)
     reference_bands = bands((y for _, y in reference), gap=2)
     assert len(reference_bands) == lines, (name, reference_bands)
     for rows, reference_rows in zip(bands_found, reference_bands):
         glyphs = {(x, y) for x, y in mask if rows[0] <= y <= rows[-1]}
         expected = {(x, y) for x, y in reference if reference_rows[0] <= y <= reference_rows[-1]}
+        if seam is not None:
+            # libass pads separate cues further apart than lines of one event.
+            shift = rows[0] - reference_rows[0]
+            offsets = range(shift - 2, shift + 3)
         shift_x = (-1, 0, 1) if seam is not None else (0,)
         overlap = max(
             sum((x - dx, y - dy) in expected for x, y in glyphs)

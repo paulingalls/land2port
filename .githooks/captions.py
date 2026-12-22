@@ -228,6 +228,7 @@ def placement_delivery(source, root, name, expected_layouts, *, cue=SRT, lines=1
                    if index == 0 or layout[0] != layouts[index - 1][0]]
     assert transitions == expected_layouts, (name, transitions, expected_layouts)
     visible = []
+    most_lines = 0
     for index, (frame, before, original_frame, layout) in enumerate(
         zip(frames, uncaptained, reference, layouts)
     ):
@@ -240,13 +241,14 @@ def placement_delivery(source, root, name, expected_layouts, *, cue=SRT, lines=1
                 line_count = lines
                 if lines is None:
                     line_count = len(bands((y for _, y in ref), gap=2))
-                    assert line_count >= 2, "24 words must wrap"
+                    most_lines = max(most_lines, line_count)
                 assert_caption(mask, ref, layout, line_count)
             else:
                 assert not mask and not ref, (len(mask), len(ref))
         except AssertionError as error:
             raise AssertionError(f"{name} frame {index} at {expected_times[index]}: {error}") from error
     assert any(visible)
+    assert lines is not None or most_lines >= 2, "the reference never showed several lines"
     positioned = run / "positioned-captions.ass"
     assert positioned.is_file() and "[Events]" in positioned.read_text(), "missing positioned ASS"
     print(f"Verified {name} on {len(frames)} decoded frames", flush=True)
@@ -326,6 +328,11 @@ if __name__ == "__main__":
             ("split-10-6", place(high, "split-10-6", ["split-10-6"],
                                   cue=continuous_cue(high, words), lines=None,
                                   flags=("--smooth-duration", "0", "--scale", "n"))),
+            # Positioned events skip libass collision handling, so overlaps can overprint.
+            ("overlapping-cues", place(pair, "overlapping-cues", ["split-8-8"],
+                                       cue=continuous_cue(pair)
+                                       + b"\n2\n00:00:00,300 --> 00:00:00,900\n<i>SECOND SPEAKER TALKING\n",
+                                       lines=None)),
             ("cue-across-change", place(across, "cue-across-change", box_split_box,
                                         cue=continuous_cue(across))),
             ("60fps-change", place(fast, "60fps-change", box_split_box, cue=continuous_cue(fast),

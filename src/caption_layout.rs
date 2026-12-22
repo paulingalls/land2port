@@ -61,6 +61,7 @@ impl CaptionLayout {
         let mut output = String::new();
         let mut in_events = false;
         let mut format = None;
+        let mut cues = Vec::new();
         for line in input.lines() {
             if line.starts_with('[') {
                 in_events = line == "[Events]";
@@ -72,33 +73,68 @@ impl CaptionLayout {
                 let format = format.as_ref().context("missing ASS event format")?;
                 let fields = dialogue.splitn(format.count, ',').collect::<Vec<_>>();
                 ensure!(fields.len() == format.count, "incomplete ASS dialogue");
-                let cue_start = parse_time(fields[format.start])?;
-                let cue_end = parse_time(fields[format.end])?;
-                let first = starts.partition_point(|&(time, _)| time <= cue_start) - 1;
-                for (index, &(time, placement)) in starts.iter().enumerate().skip(first) {
-                    if time >= cue_end {
-                        break;
-                    }
-                    let start = time.max(cue_start);
-                    let end = starts
-                        .get(index + 1)
-                        .map_or(cue_end, |&(next, _)| next.min(cue_end));
-                    if start < end {
-                        format.write_piece(
-                            &mut output,
-                            &fields,
-                            start,
-                            end,
-                            placement,
-                            (width, height),
-                        )?;
-                    }
-                }
+                cues.push(Cue {
+                    start: parse_time(fields[format.start])?,
+                    end: parse_time(fields[format.end])?,
+                    fields,
+                });
             } else {
                 writeln!(output, "{line}")?;
             }
         }
+        let format = format.context("missing ASS event format")?;
+        for (index, &(start, placement)) in starts.iter().enumerate() {
+            let end = starts.get(index + 1).map_or(i128::MAX, |next| next.0);
+            let shown = cues
+                .iter()
+                .filter(|cue| cue.start.max(start) < cue.end.min(end))
+                .collect::<Vec<_>>();
+            match placement {
+                Placement::Bottom => {
+                    for cue in shown {
+                        let span = (cue.start.max(start), cue.end.min(end));
+                        format.write_event(&mut output, cue, span, cue.text())?;
+                    }
+                }
+                Placement::Split { seam, height: rows } => {
+                    let x = f64::from(width) / 2.0;
+                    let y = f64::from(seam) * f64::from(height) / f64::from(rows);
+                    let mut edges = shown
+                        .iter()
+                        .flat_map(|cue| [cue.start.max(start), cue.end.min(end)])
+                        .collect::<Vec<_>>();
+                    edges.sort_unstable();
+                    edges.dedup();
+                    for span in edges.windows(2) {
+                        // libass overprints events that share a \pos, so overlapping cues
+                        // become one event. Later cues go on top, as libass stacks them at
+                        // the bottom, and \r keeps one cue's inline style out of the next.
+                        let active = shown
+                            .iter()
+                            .rev()
+                            .filter(|cue| cue.start <= span[0] && span[1] <= cue.end)
+                            .collect::<Vec<_>>();
+                        let Some(cue) = active.last() else { continue };
+                        let text = active.iter().map(|cue| cue.text()).collect::<Vec<_>>();
+                        let text = format!(r"{{\an5\pos({x},{y})}}{}", text.join(r"\N{\r}"));
+                        format.write_event(&mut output, cue, (span[0], span[1]), &text)?;
+                    }
+                }
+            }
+        }
         fs::write(positioned, output).context("writing positioned ASS captions")
+    }
+}
+
+struct Cue<'a> {
+    start: i128,
+    end: i128,
+    fields: Vec<&'a str>,
+}
+
+impl Cue<'_> {
+    fn text(&self) -> &str {
+        self.fields[self.fields.len() - 1]
     }
 }
 
@@ -128,36 +164,25 @@ impl EventFormat {
         })
     }
 
-    fn write_piece(
+    fn write_event(
         &self,
         output: &mut String,
-        fields: &[&str],
-        start: i128,
-        end: i128,
-        placement: Placement,
-        resolution: (u32, u32),
+        cue: &Cue,
+        (start, end): (i128, i128),
+        text: &str,
     ) -> Result<()> {
         output.push_str("Dialogue:");
-        for (index, field) in fields.iter().enumerate() {
-            if index > 0 {
-                output.push(',');
-            }
+        for (index, field) in cue.fields[..self.count - 1].iter().enumerate() {
             if index == self.start {
                 write_time(output, start)?;
             } else if index == self.end {
                 write_time(output, end)?;
             } else {
-                if index == self.count - 1
-                    && let Placement::Split { seam, height } = placement
-                {
-                    let x = f64::from(resolution.0) / 2.0;
-                    let y = f64::from(seam) * f64::from(resolution.1) / f64::from(height);
-                    write!(output, r"{{\an5\pos({x},{y})}}")?;
-                }
                 output.push_str(field);
             }
+            output.push(',');
         }
-        writeln!(output)?;
+        writeln!(output, "{text}")?;
         Ok(())
     }
 }
