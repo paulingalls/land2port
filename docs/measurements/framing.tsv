@@ -2,3 +2,9 @@ date	clip	kind	tuned	frames	missed	wall_seconds
 2026-12-21	two-person	interview	yes	500	0	8.04
 2026-12-21	three-person	interview	yes	600	0	9.96
 2026-12-21	four-person	interview	yes	600	0	9.86
+2026-12-21	news-field-report	news	no	500	90	8.73
+2026-12-21	news-correspondent	news	no	500	0	15.42
+2026-12-21	news-street-protest	news	no	500	50	17.23
+2026-12-21	concert-stage	music	no	600	126	20.81
+2026-12-21	concert-closeup	music	no	500	0	16.10
+2026-12-21	studio-dancer	dance	no	600	0	18.63
