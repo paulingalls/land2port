@@ -259,7 +259,11 @@ fn quiet_subject_and_isolated_outlier_do_not_move_camera() {
     frames.extend((0..110).map(|i| match i {
         0 | 16..=27 => Input::subject(LEFT),
         1..=15 => Input::subject(LEFT + (i % 5) as f32),
-        28 | 45 | 62 | 109 => Input::subject(RIGHT),
+        28 | 45 | 62 => Input::subject(RIGHT),
+        109 => Input {
+            boxes: Some(vec![(110., 90.)]),
+            ..Input::subject(110.)
+        },
         29..=40 | 46..=56 | 63..=97 => Input::empty(),
         _ => Input::subject(LEFT),
     }));

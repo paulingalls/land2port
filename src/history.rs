@@ -70,13 +70,17 @@ impl Observation {
         }
     }
 
-    fn follows(&self, track: &[Self], tolerance: f32) -> bool {
+    fn projected_centre(&self, track: &[Self]) -> f32 {
         let last = &track[track.len() - 1];
         let mut prediction = last.centre;
         if let [.., previous, last] = track {
             let speed = (last.centre - previous.centre) / (last.frame - previous.frame) as f32;
             prediction += speed * (self.frame - last.frame) as f32;
         }
+        prediction
+    }
+
+    fn matches_position(&self, prediction: f32, tolerance: f32) -> bool {
         let box_width = self.edges.map_or(0., |(left, right)| right - left);
         (self.centre - prediction).abs() <= tolerance.max(box_width)
     }
@@ -140,13 +144,23 @@ impl ShotTarget {
             let same_layout = !crop::crop_types_different(anchor, &calculated);
             let near = crop::is_crop_similar(anchor, &calculated, width, args.smooth_percentage);
             let tolerance = width * args.smooth_percentage / 100.;
-            continuation = same_layout
-                && self.track.last().is_some_and(|last| {
-                    frame - last.frame <= horizon && observation.follows(&self.track, tolerance)
-                });
+            let mut follows_motion = false;
+            if let Some(last) = self
+                .track
+                .last()
+                .filter(|last| same_layout && frame - last.frame <= horizon)
+            {
+                let predicted = observation.projected_centre(&self.track);
+                continuation = observation.matches_position(predicted, tolerance);
+                let travel = predicted - last.centre;
+                follows_motion = continuation
+                    && travel.abs() > tolerance
+                    && travel.signum() == (observation.centre - last.centre).signum();
+            }
             if history_window == 0
                 || frame == 0
-                || (same_layout && (near || continuation))
+                || (same_layout && near)
+                || follows_motion
                 || (same_layout && matches!(calculated, CropResult::Stacked(..)))
             {
                 self.layout.clear();
@@ -215,7 +229,7 @@ impl ShotTarget {
         tolerance: f32,
     ) -> Option<Vec<Observation>> {
         for track in &mut self.candidates {
-            if !observation.follows(track, tolerance) {
+            if !observation.matches_position(observation.projected_centre(track), tolerance) {
                 continue;
             }
             track.push(observation.clone());
