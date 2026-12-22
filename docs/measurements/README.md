@@ -31,6 +31,17 @@ from v0.2.0 and carried the other judgments over. The concert gained about 36
 frames. The street protest lost about 35, mostly to a split layout that is now
 held while its faces are undetected and shows nearly the same view twice.
 
+The later 2026-12-22 `news-street-protest` row is at `a1297c0`, which replaces
+that repeated split with one crop. Its crops differ from v0.3.0 only on those 42
+frames. Of these, about 10 still count as missed, because the nearest face leaves
+the held crop.
+
+The three unseen rows added with it were chosen before any output was viewed, and
+their crops are identical at v0.3.0 and `a1297c0`. `news-map-street` opens with 12
+seconds of a map whose labels the crop cuts; the rule counts people, so none of
+that is missed. `studio-dancer-floor` is a different passage of the `studio-dancer`
+source, so it says little about other dance footage. Wall times are serial runs.
+
 ## captions.tsv
 
 Run `sh .githooks/check.sh release` from the repository root. The caption suite
