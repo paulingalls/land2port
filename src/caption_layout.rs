@@ -83,6 +83,18 @@ impl CaptionLayout {
             }
         }
         let format = format.context("missing ASS event format")?;
+        // FFmpeg rounds a cue's start and duration separately, so adjoining cues can
+        // overlap or part by a centisecond. libass keeps a cue raised by such an
+        // overlap out of place until it ends.
+        let cue_starts = cues.iter().map(|cue| cue.start).collect::<Vec<_>>();
+        for cue in &mut cues {
+            if let Some(&next) = cue_starts
+                .iter()
+                .find(|&&next| next > cue.start && (next - cue.end).abs() <= 1)
+            {
+                cue.end = next;
+            }
+        }
         for (index, &(start, placement)) in starts.iter().enumerate() {
             let end = starts.get(index + 1).map_or(i128::MAX, |next| next.0);
             let shown = cues
