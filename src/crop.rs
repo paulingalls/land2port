@@ -494,6 +494,9 @@ pub fn calculate_four_or_more_heads_crop(
 ) -> CropResult {
     let mut ranked;
     let heads = if use_stack_crop && heads.len() > 4 {
+        // A small face that flickers in and out of detection, such as a wall poster,
+        // must not switch four people between layouts. A near peer still counts:
+        // it could trade places with the fourth face.
         ranked = heads.to_vec();
         ranked.sort_by(|a, b| b.area().total_cmp(&a.area()));
         if ranked[3].area() >= ranked[4].area() * DOMINANT_AREA_RATIO {
