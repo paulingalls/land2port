@@ -58,6 +58,10 @@ def check_text_layout(directory, binary):
         row = start + 260 * width
         assert picture[row + 2] > 25 and picture[row + width - 3] > 25, index
 
+    # CLIP accepts the slate, so only the text gate can leave it cropped.
+    assert convert(slate, "slate-gated", "--keep-text", "--text-area-threshold", "0.9") == \
+        convert(slate, "slate-off"), "the image model overrode the text gate"
+
     invalid_model = directory / "Xenova/clip-vit-base-patch32/onnx/vision_model_quantized.onnx"
     invalid_model.parent.mkdir(parents=True)
     invalid_model.write_bytes(b"invalid ONNX")

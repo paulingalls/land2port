@@ -26,34 +26,37 @@ impl Graphics {
 
     pub(crate) fn probability(&mut self, image: &Image) -> Result<f32> {
         let output = self.0.encode_images(std::slice::from_ref(image))?;
-        let embedding = &output.embedding.0;
-        ensure!(
-            embedding.len() == DIMENSIONS,
-            "unexpected CLIP embedding size"
-        );
-        let norm = embedding
-            .iter()
-            .map(|value| value * value)
-            .sum::<f32>()
-            .sqrt();
-        ensure!(norm.is_finite() && norm > 0., "invalid CLIP embedding norm");
-        let logits: Vec<_> = PROMPTS
-            .chunks_exact(DIMENSIONS * 4)
-            .map(|prompt| {
-                let dot = prompt
-                    .chunks_exact(4)
-                    .zip(embedding)
-                    .map(|(bytes, image_value)| {
-                        f32::from_le_bytes(bytes.try_into().unwrap()) * (image_value / norm)
-                    })
-                    .sum::<f32>();
-                dot * 100.
-            })
-            .collect();
-        let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let weights: Vec<_> = logits.iter().map(|logit| (logit - max).exp()).collect();
-        Ok(weights[..GRAPHIC_PROMPTS].iter().sum::<f32>() / weights.iter().sum::<f32>())
+        graphic_probability(output.embedding.0.iter().copied().collect())
     }
+}
+
+fn graphic_probability(embedding: Vec<f32>) -> Result<f32> {
+    ensure!(
+        embedding.len() == DIMENSIONS,
+        "unexpected CLIP embedding size"
+    );
+    let norm = embedding
+        .iter()
+        .map(|value| value * value)
+        .sum::<f32>()
+        .sqrt();
+    ensure!(norm.is_finite() && norm > 0., "invalid CLIP embedding norm");
+    let logits: Vec<_> = PROMPTS
+        .chunks_exact(DIMENSIONS * 4)
+        .map(|prompt| {
+            let dot = prompt
+                .chunks_exact(4)
+                .zip(&embedding)
+                .map(|(bytes, image_value)| {
+                    f32::from_le_bytes(bytes.try_into().unwrap()) * (image_value / norm)
+                })
+                .sum::<f32>();
+            dot * 100.
+        })
+        .collect();
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let weights: Vec<_> = logits.iter().map(|logit| (logit - max).exp()).collect();
+    Ok(weights[..GRAPHIC_PROMPTS].iter().sum::<f32>() / weights.iter().sum::<f32>())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -182,5 +185,29 @@ impl GraphicShot {
     pub(crate) fn finish(&mut self) -> Vec<GraphicFrame> {
         self.pending_bytes = 0;
         self.pending.drain(..).map(|(_, frame)| frame).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The CLI clips still pass with a miscounted prompt or an unnormalized embedding.
+    #[test]
+    fn each_prompt_scores_as_its_own_kind_at_any_embedding_length() {
+        for (index, prompt) in PROMPTS.chunks_exact(DIMENSIONS * 4).enumerate() {
+            for length in [0.01, 10.] {
+                let embedding = prompt
+                    .chunks_exact(4)
+                    .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()) * length)
+                    .collect();
+                let probability = graphic_probability(embedding).unwrap();
+                assert_eq!(
+                    probability >= 0.5,
+                    index < 8,
+                    "prompt {index} at length {length}: {probability}"
+                );
+            }
+        }
     }
 }

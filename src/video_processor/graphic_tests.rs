@@ -42,6 +42,21 @@ fn only_confirmed_graphics_survive_cuts_and_misses_in_the_encoded_video() {
         add(&"H".repeat(count));
         add("GGc..h");
 
+        let lookahead = rate / 2;
+        // Confirmed on the last look-ahead frame: whole from the cut.
+        add("C");
+        add(&"G".repeat(lookahead - count - 1));
+        add(&"H".repeat(count));
+        // Confirmed one frame later: whole only from the first hit.
+        add("c");
+        add(&".".repeat(lookahead - count));
+        add(&"H".repeat(count));
+        // Opening subjects keep their crop and do not help a later stray end the graphic.
+        add("c");
+        add(&"S".repeat(count));
+        add(&"H".repeat(count));
+        add("sG");
+
         let mut calls = Vec::new();
         let pictures = render_sequence(
             processor,
@@ -97,9 +112,26 @@ fn only_confirmed_graphics_survive_cuts_and_misses_in_the_encoded_video() {
         assert_eq!(calls, eligible);
     }
 
-    for (rate, count) in [(12, 2), (24, 3)] {
+    for (rate, count) in [(6, 2), (12, 2), (24, 3)] {
         check(HistorySmoothingVideoProcessor::new(), rate, rate, count);
         check(SimpleSmoothingVideoProcessor::new(), rate, rate, count);
         check(SimpleSmoothingVideoProcessor::new(), rate, 0, count);
     }
+}
+
+#[test]
+fn prioritized_text_keeps_filtering_isolated_hits_in_history() {
+    let mut frames: Vec<_> = (0..48).map(|_| Input::empty()).collect();
+    frames[24].graphic = true;
+    let letterboxed = render_sequence(
+        HistorySmoothingVideoProcessor::new(),
+        SOURCE,
+        24,
+        24,
+        &["--keep-text", "--prioritize-text"],
+        &frames,
+        |input, _| input,
+        |p| p.row(99)[54] < 10,
+    );
+    assert!(!letterboxed.contains(&true), "{letterboxed:?}");
 }

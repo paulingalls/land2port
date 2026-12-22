@@ -335,7 +335,11 @@ fn quiet_subject_and_isolated_outlier_do_not_move_camera() {
 
 #[test]
 fn loss_holds_the_selected_layout() {
-    for (stack, flags) in [(true, &["--use-stack-crop"][..]), (false, &[][..])] {
+    for (stack, flags) in [
+        (true, &["--use-stack-crop"][..]),
+        (true, &["--use-stack-crop", "--keep-text"][..]),
+        (false, &[][..]),
+    ] {
         for (history, window) in [(true, WINDOW), (false, WINDOW), (false, 0)] {
             let left = if stack { 4. } else { LEFT };
             let mut frames: Vec<_> = (0..12)
