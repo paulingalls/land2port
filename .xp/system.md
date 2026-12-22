@@ -1,0 +1,75 @@
+# System
+
+**Product**: Land2Port, a command-line converter from landscape video to 9:16
+portrait. It detects the subjects (faces by default), chooses a crop for each
+frame, smooths the movement and can burn in captions. The footage is
+open-ended: news, interviews, dance and music. It runs locally on macOS and as a
+Cloud Run GPU job.
+
+**Stack**: One Rust 2024 binary crate, no library target. `usls` (our pinned
+fork) runs ONNX models: YOLO for subjects, PaddleOCR for text. FFmpeg is used
+both linked (`video-rs`, decode and encode) and as a subprocess (`audio.rs`).
+Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
+(standard library only), ffmpeg and ffprobe. Always build with `--release`.
+
+**Flow**: `video_source` decodes with integer timestamps → YOLO detects →
+`CutDetector` reads source pixels → `still_faces` drops posters and may hold a
+shot's opening → `crop::calculate_crop` returns `Single`, `Stacked` or `Resize`
+→ a smoother picks the crop → `image::create_cropped_image` renders →
+`video_sink` encodes on its own thread and pairs each frame with its queued time.
+With `--add-captions`, `main.rs` then extracts audio, transcribes, burns in the
+captions and muxes the audio back.
+
+**Surfaces & acceptance**:
+
+| Surface | Harness | Not covered |
+|---|---|---|
+| CLI conversion | `python3 .githooks/smoke.py`: real binary, CPU, synthetic clips; checks size, frame count, times, damaged input | The test pattern has no face, so detection, stacking and subject framing never run here |
+| Captions and audio | `cargo test --release audio::`: real ffmpeg, local SRT | The CLI cannot take an SRT, so `--add-captions` cannot run end to end without the paid API |
+| Preview window (no `--headless`) | None | All of it |
+| Cloud Run, CUDA, TensorRT | None automated; `deploy/` and `bench/run-bench-cloud.sh` by hand, with approval | All of it |
+
+Framing changes also need a real clip run and a look at the output: subjects,
+shot boundaries and transitions. `bench/run-bench.sh LABEL INPUT --device coreml
+--object face --use-stack-crop` records a run and `bench/compare.sh BASE
+CANDIDATE` compares two. A deliberate framing change is expected to fail the
+similarity gate. CPU results say nothing about GPU speed or provider selection.
+
+**Sample footage**: `video/` links to `land2port-media/`, a private folder beside
+the main checkout that every clone shares. Treat it as read-only and write
+outputs to `runs/`. Record results in `docs/measurements/` under generic clip
+names. A machine without the folder can still run every hook.
+
+**Layout**:
+- `src/main.rs`: run order, output paths, caption stage
+- `src/video_processor.rs`: main loop and the trait both smoothers implement
+- `src/history_smoothing_video_processor.rs` (default), `src/simple_smoothing_video_processor.rs`
+- `src/crop.rs`: layout choice by subject count
+- `src/image.rs`: cut detection and rendering, including the stack seam
+- `src/video_source.rs`, `src/video_sink.rs`: timing in and out
+- `src/config.rs`: model references and the CoreML workarounds
+- `lefthook.yml`, `.githooks/check.sh`: every check
+- `docs/code-review-findings.md`: older backlog; confirm an item still applies first
+
+**Worktree setup**: automatic. XP runs `scripts/worktree-setup.sh` in each new
+worktree: it checks tools, installs hooks, links `video/`, builds, fetches model
+weights and runs the smoke test. Run it once by hand after cloning; the FFmpeg
+development libraries and Clang must already be installed.
+`scripts/worktree-teardown.sh` frees the build. Anything new that a worktree
+needs goes in these scripts.
+
+**Releases**: a branch that lands through XP adds `changes/<branch>.md` with one
+`Bump: major|minor|patch` line, the user-visible change and a `Release steps:`
+line. It never edits `CHANGELOG.md`. After merge, `xp.py release stamp` on clean
+`main` folds the notes into `CHANGELOG.md`, tags and pushes. The tag is the
+version; `Cargo.toml` stays at 0.1.0. Stamping deploys nothing.
+
+**Conventions**:
+- Outputs are silent unless `--add-captions` is set. This is intended.
+- `runs/` receives a directory per run, tests included, under the current
+  directory. Set `LAND2PORT_RUNS_DIR` to redirect it.
+- A crop change that helps one clip is checked against two-, three- and
+  four-person clips and one clip it was not tuned on.
+- Changes to smoothing cover history, simple and `--smooth-duration 0`.
+- Existing files are not `rustfmt` clean. Do not mix a reformat into a change.
+- `CLAUDE.md` owns build, dependency and deployment notes; do not repeat them here.

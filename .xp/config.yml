@@ -1,0 +1,21 @@
+github_issues: off
+versioning: notes          # branches add changes/<branch>.md, so clones never race for a version;
+                           # `xp.py release stamp` on main writes CHANGELOG.md and the tag
+version_files: none        # stamp edits only JSON manifests; the git tag is the version, not Cargo.toml
+debt_budget: 0.2
+worktree_setup: sh scripts/worktree-setup.sh        # tools, hooks, sample clips, build, models, smoke
+worktree_teardown: sh scripts/worktree-teardown.sh  # frees the build
+codex_sandbox: danger-full-access   # checks use ~/.cargo, the usls model cache and hub downloads
+
+roles:                     # harness/model[/effort]; a card's Executor: line overrides
+  # Settled by cost and quality trials in our other XP projects.
+  # Each seat that argues with work sits in the other model family from its author.
+  lead: claude/claude-opus-5-6
+  planner: codex/gpt-6.1-sol/high
+  executor: codex/gpt-6.2-sol/medium
+  reviewer: claude/claude-opus-5-6/medium
+  plan-reviewer: claude/claude-opus-5-6/high
+  slate-reviewer: codex/gpt-6.3-astra/high   # the lead writes the slate on claude
+  angle-reviewer: claude/claude-opus-5-6/medium
+  fixer: codex/gpt-6.2-sol/medium
+  angle-triage: claude/claude-haiku-5-5      # security angle only; exact CLEAR skips the full review

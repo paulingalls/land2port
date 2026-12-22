@@ -3,7 +3,8 @@
 # Model weights are downloaded/cached at runtime (see src/config.rs), not vendored.
 /model/
 /runs/
-/video/
+# No trailing slash: video is a link to the shared sample clips.
+/video
 /runs/*.mov
 .DS_Store
 /bench/results/
