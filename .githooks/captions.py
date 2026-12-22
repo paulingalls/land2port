@@ -79,8 +79,9 @@ def run_cli(source, srt, attempt, *, device="cpu:0", stack=True):
     env = os.environ.copy()
     env.pop("OPENAI_API_KEY", None)
     env["LAND2PORT_RUNS_DIR"] = str(runs)
+    # Without --quiet, cargo echoes the arguments to stderr and hides a missing path.
     cli = [
-        "cargo", "run", "--locked", "--release", "--", "--headless",
+        "cargo", "run", "--quiet", "--locked", "--release", "--", "--headless",
         "--device", device, "--object", "face", "--object-prob-threshold", "0.4",
         "--source", str(source), "--captions-file", str(srt),
         "--output-filepath", str(output),
@@ -246,7 +247,10 @@ if __name__ == "__main__":
             )),
             ("empty", lambda: blank_delivery(pair, root, "empty", b"", split=True)),
             ("whitespace", lambda: blank_delivery(
-                single, root, "whitespace", " \r\n\t\u00a0".encode("utf-16"), split=False,
+                single, root, "whitespace", b" \r\n\t\n", split=False,
+            )),
+            ("utf16-whitespace", lambda: blank_delivery(
+                single, root, "utf16-whitespace", " \r\n\t\u00a0".encode("utf-16"), split=False,
             )),
             ("missing", lambda: rejected(single, root / "missing.srt", root / "missing", missing=True)),
         ]
