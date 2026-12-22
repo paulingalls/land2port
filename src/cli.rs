@@ -93,7 +93,7 @@ pub struct Args {
     #[argh(switch)]
     pub add_captions: bool,
 
-    /// burn captions from a local SRT file and keep the aligned source audio
+    /// burn captions from a local SRT or .ass file and keep the aligned source audio
     #[argh(option)]
     pub captions_file: Option<PathBuf>,
 

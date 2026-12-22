@@ -20,6 +20,7 @@ case "${1:-}" in
     python3 .githooks/sync_version_test.py
     python3 .githooks/smoke.py
     python3 .githooks/captions.py
+    python3 .githooks/styled_captions.py
     ;;
   *) echo "usage: check.sh lint|test|release" >&2; exit 2 ;;
 esac
