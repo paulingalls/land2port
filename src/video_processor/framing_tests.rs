@@ -389,3 +389,50 @@ fn loss_holds_the_selected_layout() {
         }
     }
 }
+
+#[test]
+fn repeated_panes_are_replaced_before_smoothing_and_detection_loss() {
+    fn check(processor: impl VideoProcessor, window: usize) {
+        let mut frames: Vec<_> = (0..12)
+            .map(|_| Input {
+                centres: vec![100.],
+                boxes: Some(vec![(55., 10.), (100., 20.), (135., 8.)]),
+                ..Input::empty()
+            })
+            .collect();
+        frames.extend((0..52).map(|_| Input::empty()));
+        let pictures = render_frames(
+            processor,
+            SOURCE,
+            24,
+            window,
+            &["--use-stack-crop"],
+            &frames,
+            |p| {
+                (
+                    p.row(168)[54],
+                    p.camera(SOURCE.0),
+                    p.shows_subject(),
+                    p.identity(),
+                )
+            },
+        );
+
+        for (index, &(border, camera, shows_subject, _)) in pictures.iter().enumerate() {
+            assert!(
+                border < 10,
+                "window {window}, frame {index}, lower border luma {border}"
+            );
+            near(camera, 100.);
+            if index < 12 {
+                assert!(shows_subject, "largest face missing at frame {index}");
+            }
+        }
+        let identities: Vec<_> = pictures.iter().map(|&(_, _, _, id)| id).collect();
+        assert_eq!(identities, (0..frames.len()).collect::<Vec<_>>());
+    }
+
+    check(HistorySmoothingVideoProcessor::new(), WINDOW);
+    check(SimpleSmoothingVideoProcessor::new(), WINDOW);
+    check(SimpleSmoothingVideoProcessor::new(), 0);
+}

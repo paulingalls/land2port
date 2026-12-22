@@ -159,6 +159,8 @@ With `--object face`, a listener can hold still next to a moving speaker and sta
 
 With `--use-stack-crop`, the converter can hold the opening of a shot while it checks for a stationary print. It buffers at most two seconds or 384 MiB of RGB frames, whichever comes first (16 frames at 3840×2160). At the memory limit, a shorter observation counts only if the candidate stayed still through the opening and another face moved. A cut or the end of the video releases unconfirmed frames in order. The memory limit applies to this buffer alone.
 
+When the two panes would share more than half the area of the smaller pane and show the same people (based on their detection centers), the converter uses one crop centered on the largest detection.
+
 Based on the number of detected objects, the tool calculates optimal crop areas:
 
 - **0 objects**: Centered crop with 3:4 aspect ratio
@@ -213,7 +215,7 @@ The tool includes sophisticated logic for handling 3-head scenarios:
 - **Optimized Ratios**: Creates two crops with specific aspect ratios designed to work together:
   - Top crop (9:6 ratio) captures two heads for the upper portion of the final 9:16 video
   - Bottom crop (9:10 ratio) captures the third head for the lower portion
-- **Intelligent Positioning**: Automatically positions crops to ensure all heads are properly captured
+- **Intelligent Positioning**: Positions the panes to include all three heads when using a stacked crop
 - **Fallback Logic**: Falls back to standard stacked crop behavior when the special case criteria aren't met
 
 ### 6. Video Processing Strategies
