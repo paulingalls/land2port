@@ -2,6 +2,16 @@
 
 `xp.py release stamp` writes this file from the notes in `changes/`.
 
+## 0.3.1
+
+Use a single crop on the largest detected subject when both stacked panes cover mostly the same area and show the same subjects.
+
+Release steps: none
+
+Fix memory growth during long video conversions on Arm, including when using `--keep-text`.
+
+Release steps: none
+
 ## 0.3.0
 
 The crop follows fast movement and holds when detections disappear inside a shot. If a single subject disappears at a side edge or is on course to reach it within a quarter second, the crop returns to the centre after half a second without a return. History smoothing uses look-ahead to start an approximately one-second return pan. Simple smoothing and zero-duration mode switch at the half-second mark. History smoothing also requires a distant face to persist across a quarter-second span before panning to it.
