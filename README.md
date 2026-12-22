@@ -173,13 +173,20 @@ Based on the number of detected objects, the tool calculates optimal crop areas:
 
 ### 3. Smoothing
 History smoothing uses up to `--smooth-duration` seconds of look-ahead to
-confirm movement and pan toward the subject. Small movements within
-`--smooth-percentage` and isolated detections keep the camera steady. Pans
-between single crops take at least a quarter of a second.
+follow a moving subject. Small movements within `--smooth-percentage` keep the
+camera steady. A distant target must appear at a consistent position or along
+a steady path in at least half the frames of a quarter-second span. With enough
+look-ahead, the pan starts at its first sighting and takes at least a quarter
+of a second.
 
-When detections disappear, the target holds its last subject position until a
-detection returns or the shot ends. A shot opens centred until a subject is
-found. Text graphics can still use the full frame.
+When detections disappear mid-shot, the crop holds the last subject position.
+A single subject last seen touching a side edge, or moving fast enough to
+reach it within a quarter second, is treated as having left after half a
+second without a return. History smoothing then pans to the centre over
+about one second, starting at the loss when the look-ahead confirms it.
+Simple smoothing and zero-duration mode switch to the centred crop after
+half a second. A held stack stays in place. A new shot without detections
+opens centred, and text graphics can still use the full frame.
 
 ### 4. Video Processing
 - Crops each frame according to the calculated areas
