@@ -2,6 +2,16 @@
 
 `xp.py release stamp` writes this file from the notes in `changes/`.
 
+## 0.3.0
+
+The crop follows fast movement and holds when detections disappear inside a shot. If a single subject disappears at a side edge or is on course to reach it within a quarter second, the crop returns to the centre after half a second without a return. History smoothing uses look-ahead to start an approximately one-second return pan. Simple smoothing and zero-duration mode switch at the half-second mark. History smoothing also requires a distant face to persist across a quarter-second span before panning to it.
+
+Release steps: Run the release checks and inspect the local framing comparisons.
+
+Burn local styled ASS captions with caller-owned appearance and placement that follows the rendered split seam. Keep the aligned source audio.
+
+Release steps: Send the released version and commit to the clip service.
+
 ## 0.2.0
 
 `--captions-file <path.srt>` burns in captions from a local SRT, with no transcription and no API key. The output keeps the source audio, aligned to the video. A blank file delivers the video without captions. A missing file, or one with no readable cue, stops the run before any video is processed. It cannot be combined with `--add-captions`.
