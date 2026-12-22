@@ -190,17 +190,13 @@ async fn main() -> Result<()> {
     let output_dir = create_output_dir()?;
     println!("Created output directory: {}", output_dir);
     let srt_path = format!("{}/transcript.srt", output_dir);
-    let blank_captions = if let Some((path, bytes)) = local_captions {
+    if let Some((path, bytes)) = local_captions {
         // The subtitles filter interprets colons and quotes in the supplied path.
         fs::write(&srt_path, &bytes).with_context(|| format!("Staging captions in {srt_path}"))?;
-        let blank = captions_are_blank(&bytes);
-        if !blank {
+        if !captions_are_blank(&bytes) {
             validate_captions(&srt_path, path)?;
         }
-        blank
-    } else {
-        false
-    };
+    }
 
     // Local-staging: copy the source onto local disk (the output_dir lives on the
     // container's local fs) so decode reads from local storage instead of a
@@ -288,7 +284,8 @@ async fn main() -> Result<()> {
             println!("Transcription completed successfully");
         }
 
-        let captioned_video = if blank_captions {
+        let captions = fs::read(&srt_path).with_context(|| format!("Reading captions from {srt_path}"))?;
+        let captioned_video = if captions_are_blank(&captions) {
             processed_video
         } else {
             let captioned_video = format!("{}/captioned_video.mp4", output_dir);
