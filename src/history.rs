@@ -212,7 +212,6 @@ impl ShotTarget {
                     centre: centre.clone(),
                 });
                 self.anchor = Some(centre.clone());
-                self.track.clear();
             }
         }
         result.departure = self.departure.clone();

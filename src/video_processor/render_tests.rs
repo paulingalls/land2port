@@ -243,29 +243,33 @@ pub(super) fn render_frames<T>(
 #[test]
 fn unrelated_far_faces_cannot_confirm_each_other() {
     for initial in [Some(41.), None] {
-        let frames: Vec<_> = (0..75)
+        let frames: Vec<_> = (0..90)
             .map(|i| match i {
                 0..=23 => initial.map_or_else(Input::empty, Input::subject),
-                26 => Input::subject(150.),
-                36 => Input::subject(145.),
-                46..=49 => Input::subject(160.),
-                55 => Input::subject(120.),
+                26 => Input::subject(290.),
+                36 => Input::subject(285.),
+                46..=49 => Input::subject(300.),
+                55 => Input::subject(260.),
+                // One face on every frame, never twice in the same place.
+                60..=68 => {
+                    Input::subject([290., 110., 230., 80., 260., 120., 300., 90., 220.][i - 60])
+                }
                 _ => Input::empty(),
             })
             .collect();
         let cameras = render_frames(
             HistorySmoothingVideoProcessor::new(),
-            (192, 108),
+            (320, 108),
             24,
             24,
             &[],
             &frames,
-            |p| p.camera(192),
+            |p| p.camera(320),
         );
         for (i, camera) in cameras.into_iter().enumerate() {
-            let expected = initial.unwrap_or(96.);
+            let expected = initial.unwrap_or(160.);
             assert!(
-                (camera - expected).abs() < 2.,
+                (camera - expected).abs() < 2.5,
                 "frame {i}: {camera} vs {expected}"
             );
         }

@@ -156,6 +156,35 @@ fn steady_motion_stays_visible_with_a_monotone_pan() {
 }
 
 #[test]
+fn a_stray_ahead_of_a_moving_subject_is_not_its_next_position() {
+    let frames: Vec<_> = (0_u32..60)
+        .map(|i| {
+            let x = LEFT + 8. * i.saturating_sub(24).min(28) as f32;
+            Input {
+                boxes: match i {
+                    32..=34 => Some(vec![]),
+                    35 => Some(vec![(300., 8.)]),
+                    _ => None,
+                },
+                ..Input::subject(x)
+            }
+        })
+        .collect();
+    let visible = render_frames(
+        HistorySmoothingVideoProcessor::new(),
+        (320, 108),
+        24,
+        4,
+        &[],
+        &frames,
+        |p| p.shows_subject(),
+    );
+    for (i, visible) in visible.into_iter().enumerate() {
+        assert!(visible, "subject left the crop on frame {i}");
+    }
+}
+
+#[test]
 fn an_interrupted_pan_ends_at_the_last_confirmed_subject() {
     let cameras = |rate, frames: &[Input]| {
         render_frames(
@@ -189,7 +218,7 @@ fn an_interrupted_pan_ends_at_the_last_confirmed_subject() {
 
 #[test]
 fn reacquisition_takes_time_without_a_single_frame_snap() {
-    for (rate, window) in [(24_usize, 24), (30, 4), (60, 1)] {
+    for (rate, window) in [(24_usize, 24), (24, 6), (30, 4), (60, 1)] {
         for short_tail in [false, true] {
             let return_frame = rate * 2;
             let tail = if short_tail { rate.div_ceil(4) + 2 } else { rate * 2 };

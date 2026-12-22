@@ -5,7 +5,8 @@ use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
 #[test]
 fn edge_departure_recentres_immediate_modes() {
     for rate in [24_usize, 30, 60] {
-        for (width, edge) in [(192, 4.), (240, 236.)] {
+        // Boxes clipped at the border stop a fraction of a pixel short of it.
+        for (width, edge) in [(192, 4.2), (240, 235.8)] {
             let frames: Vec<_> = (0..3 * rate)
                 .map(|i| {
                     if i < rate {
@@ -16,12 +17,13 @@ fn edge_departure_recentres_immediate_modes() {
                 })
                 .collect();
             for window in [0, rate] {
+                // The deadband reaches the centre here and must not keep the old crop.
                 let cameras = render_frames(
                     SimpleSmoothingVideoProcessor::new(),
                     (width, 108),
                     rate,
                     window,
-                    &[],
+                    &["--smooth-percentage", "40"],
                     &frames,
                     |p| (p.identity(), p.camera(width)),
                 );
@@ -94,11 +96,11 @@ fn outward_motion_can_confirm_a_departure_before_the_box_touches() {
                 width as f32 - inset
             }
         };
-        let mut frames: Vec<_> = (0..rate).map(|_| Input::subject(at(28.))).collect();
-        for inset in [26., 22., 18., 14., 10.] {
+        let mut frames: Vec<_> = (0..rate).map(|_| Input::subject(at(38.))).collect();
+        for inset in [36., 32., 28., 24., 20.] {
             let x = at(inset);
             frames.push(Input {
-                boxes: Some(if inset == 18. {
+                boxes: Some(if inset == 28. {
                     vec![]
                 } else {
                     vec![(x, 8.), (at(150.), 4.)]
@@ -146,6 +148,110 @@ fn outward_motion_can_confirm_a_departure_before_the_box_touches() {
             }
         }
     }
+}
+
+#[test]
+fn interior_losses_do_not_become_departures() {
+    let rate = 24;
+    // Reaching the edge would take this subject more than a quarter second.
+    let slow = (0..rate).map(|i| {
+        let x = 37. - i as f32;
+        Input {
+            boxes: (i % 2 == 0).then(Vec::new),
+            ..Input::subject(x)
+        }
+    });
+    // The distance between two people is not one person's speed.
+    let switched = (0..rate).map(|i| Input::subject(if i < rate - 3 { 41. } else { 140. }));
+    for (frames, held) in [(slow.collect::<Vec<_>>(), 40.5), (switched.collect(), 140.)] {
+        let frames: Vec<_> = frames
+            .into_iter()
+            .chain((0..rate).map(|_| Input::empty()))
+            .collect();
+        let cameras = render_frames(
+            SimpleSmoothingVideoProcessor::new(),
+            (192, 108),
+            rate,
+            0,
+            &[],
+            &frames,
+            |p| p.camera(192),
+        );
+        for (i, &camera) in cameras.iter().enumerate().skip(rate) {
+            assert!((camera - held).abs() < 2., "frame {i}: {camera} vs {held}");
+        }
+    }
+}
+
+#[test]
+fn absence_continues_behind_a_graphic_without_detections() {
+    let rate = 24;
+    for covers_subject in [false, true] {
+        let flags = if covers_subject {
+            &["--prioritize-text"][..]
+        } else {
+            &[]
+        };
+        let mut frames: Vec<_> = (0..rate).map(|_| Input::subject(4.)).collect();
+        frames.extend((0..4).map(|_| Input::empty()));
+        frames.extend((0..rate).map(|_| Input {
+            graphic: true,
+            ..if covers_subject {
+                Input::subject(4.)
+            } else {
+                Input::empty()
+            }
+        }));
+        let after = frames.len();
+        frames.extend((0..10).map(|_| Input::empty()));
+        let expected = if covers_subject { 40.5 } else { 96. };
+        for history in [true, false] {
+            let cameras = if history {
+                render_frames(HistorySmoothingVideoProcessor::new(), (192, 108), rate, 8,
+                    flags, &frames, |p| p.camera(192))
+            } else {
+                render_frames(SimpleSmoothingVideoProcessor::new(), (192, 108), rate, 0,
+                    flags, &frames, |p| p.camera(192))
+            };
+            for &camera in &cameras[after + 2..] {
+                assert!(
+                    (camera - expected).abs() < 2.,
+                    "history {history}: {camera} vs {expected}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_return_after_half_a_second_keeps_the_departure_pan_until_then() {
+    let rate = 30;
+    let returned = rate + 21;
+    let frames: Vec<_> = (0..returned + 2 * rate)
+        .map(|i| {
+            if i < rate {
+                Input::subject(4.)
+            } else if i < returned {
+                Input::empty()
+            } else {
+                Input::subject(151.)
+            }
+        })
+        .collect();
+    let cameras = render_frames(
+        HistorySmoothingVideoProcessor::new(),
+        (192, 108),
+        rate,
+        rate,
+        &[],
+        &frames,
+        |p| p.camera(192),
+    );
+    for (i, &camera) in cameras[..returned].iter().enumerate() {
+        let expected = 40.5 + 55.5 * (i + 1).saturating_sub(rate) as f32 / rate as f32;
+        assert!((camera - expected).abs() < 2., "frame {i}: {camera} vs {expected}");
+    }
+    assert!((cameras.last().unwrap() - 151.).abs() < 2.);
 }
 
 #[test]
