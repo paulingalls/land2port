@@ -7,7 +7,14 @@ const SOURCE: (u32, u32) = (192, 108);
 
 #[test]
 fn only_confirmed_graphics_survive_cuts_and_misses_in_the_encoded_video() {
-    fn check(processor: impl VideoProcessor, rate: usize, window: usize, count: usize) {
+    // The frame identity holds 256 values, so the cases run as two videos.
+    fn check(
+        processor: impl VideoProcessor,
+        rate: usize,
+        window: usize,
+        count: usize,
+        shared_shots: bool,
+    ) {
         let mut frames = Vec::new();
         let mut scores = Vec::new();
         let mut expected = Vec::new();
@@ -26,36 +33,53 @@ fn only_confirmed_graphics_survive_cuts_and_misses_in_the_encoded_video() {
             }
         };
 
-        add("h..L.h...h.X");
-        add("c");
-        add(&"L".repeat(count + 2));
-        add("c...");
-        add(&"S".repeat(rate / 2));
-        add(&"H".repeat(count));
-        add("GsGGGGGG");
-        add(&"S".repeat(count));
-        add("C");
-        add(&"H".repeat(count));
-        add("GGsGc.h");
-        add(&".".repeat(rate / 2));
-        add("CH");
-        add(&"H".repeat(count));
-        add("GGc..h");
+        if shared_shots {
+            // A graphic that shares its shot stays cropped below one second, wherever it falls.
+            add("X");
+            add(&"h".repeat(rate - 2));
+            add(&"S".repeat(rate / 2));
+            add(&"h".repeat(rate - 1));
+            add(&"S".repeat(rate / 2));
+            add(&"H".repeat(rate));
+            add(&"S".repeat(rate / 2));
+            add(&"h".repeat(rate - 1));
+            add("c");
+            add(&"S".repeat(rate / 2));
+            add(&"h".repeat(rate - 1));
+        } else {
+            add("h..L.h...h.X");
+            add("c");
+            add(&"L".repeat(count + 2));
+            add("c...");
+            add(&"S".repeat(rate / 2));
+            add(&"H".repeat(count));
+            add("GsGGGGGG");
+            add(&"G".repeat(rate));
+            add(&"S".repeat(count));
+            add("C");
+            add(&"H".repeat(count));
+            add("GGsGc.h");
+            add(&".".repeat(rate / 2));
+            add("CH");
+            add(&"H".repeat(count));
+            add("GGc..h");
 
-        let lookahead = rate / 2;
-        // Confirmed on the last look-ahead frame: whole from the cut.
-        add("C");
-        add(&"G".repeat(lookahead - count - 1));
-        add(&"H".repeat(count));
-        // Confirmed one frame later: whole only from the first hit.
-        add("c");
-        add(&".".repeat(lookahead - count));
-        add(&"H".repeat(count));
-        // Opening subjects keep their crop and do not help a later stray end the graphic.
-        add("c");
-        add(&"S".repeat(count));
-        add(&"H".repeat(count));
-        add("sG");
+            let lookahead = rate / 2;
+            // Confirmed on the last look-ahead frame: whole from the cut.
+            add("C");
+            add(&"G".repeat(lookahead - count - 1));
+            add(&"H".repeat(count));
+            // Confirmed one frame later: whole only from the first hit.
+            add("c");
+            add(&".".repeat(lookahead - count));
+            add(&"H".repeat(rate));
+            // Opening subjects keep their crop and do not help a later stray end the graphic.
+            add("c");
+            add(&"S".repeat(count));
+            add(&"H".repeat(count));
+            add("sG");
+            add(&"G".repeat(rate));
+        }
 
         let mut calls = Vec::new();
         let pictures = render_sequence(
@@ -113,9 +137,14 @@ fn only_confirmed_graphics_survive_cuts_and_misses_in_the_encoded_video() {
     }
 
     for (rate, count) in [(6, 2), (12, 2), (24, 3)] {
-        check(HistorySmoothingVideoProcessor::new(), rate, rate, count);
-        check(SimpleSmoothingVideoProcessor::new(), rate, rate, count);
-        check(SimpleSmoothingVideoProcessor::new(), rate, 0, count);
+        for shared_shots in [false, true] {
+            let history = HistorySmoothingVideoProcessor::new();
+            check(history, rate, rate, count, shared_shots);
+            for window in [rate, 0] {
+                let simple = SimpleSmoothingVideoProcessor::new();
+                check(simple, rate, window, count, shared_shots);
+            }
+        }
     }
 }
 

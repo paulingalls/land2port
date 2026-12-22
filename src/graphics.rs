@@ -91,6 +91,8 @@ pub(crate) struct GraphicShot {
     is_graphic: bool,
     horizon: usize,
     lookahead: usize,
+    graphic_start: usize,
+    minimum: usize,
 }
 
 impl GraphicShot {
@@ -104,6 +106,9 @@ impl GraphicShot {
             is_graphic: false,
             horizon: ((rate * 0.25).ceil() as usize).max(2),
             lookahead: (rate * 0.5).ceil() as usize,
+            graphic_start: 0,
+            // A letterbox that comes and goes inside a shot reads as a flash.
+            minimum: rate.ceil() as usize,
         }
     }
 
@@ -153,11 +158,20 @@ impl GraphicShot {
         if let Some(&(first, _)) = supporting.next() {
             if 1 + supporting.count() >= self.horizon.div_ceil(2).max(2) {
                 self.is_graphic = !self.is_graphic;
-                let start = if self.is_graphic && self.index <= self.lookahead {
+                let start = if !self.is_graphic {
+                    if self.is_removable(first) {
+                        self.graphic_start
+                    } else {
+                        first
+                    }
+                } else if self.index <= self.lookahead {
                     self.subject_end
                 } else {
                     first
                 };
+                if self.is_graphic {
+                    self.graphic_start = start;
+                }
                 for (_, frame) in self.pending.iter_mut().filter(|(index, _)| *index >= start) {
                     frame.is_graphic = self.is_graphic;
                 }
@@ -174,7 +188,10 @@ impl GraphicShot {
                 is_graphic: self.is_graphic,
             },
         ));
-        while self.pending.len() > self.lookahead || self.pending_bytes > MAX_OPENING_BYTES {
+        // Hold a short graphic until its end is confirmed, so it can still be cropped.
+        while self.pending.len() > self.minimum + self.horizon
+            || self.pending_bytes > MAX_OPENING_BYTES
+        {
             let (_, frame) = self.pending.pop_front().unwrap();
             self.pending_bytes -= frame.frame.image.image.as_raw().len();
             ready.push(frame);
@@ -182,7 +199,27 @@ impl GraphicShot {
         Ok(ready)
     }
 
+    fn is_removable(&self, end: usize) -> bool {
+        // Large frames can reach the byte limit first. Cropping what is left of a
+        // delivered graphic would only shorten the flash.
+        end - self.graphic_start < self.minimum
+            && self
+                .pending
+                .front()
+                .is_some_and(|(index, _)| *index <= self.graphic_start)
+    }
+
     pub(crate) fn finish(&mut self) -> Vec<GraphicFrame> {
+        // One that fills its shot stays whole at any length.
+        if self.is_graphic && self.graphic_start > 0 && self.is_removable(self.index) {
+            for (_, frame) in self
+                .pending
+                .iter_mut()
+                .filter(|(index, _)| *index >= self.graphic_start)
+            {
+                frame.is_graphic = false;
+            }
+        }
         self.pending_bytes = 0;
         self.pending.drain(..).map(|(_, frame)| frame).collect()
     }
@@ -209,5 +246,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    // 4K frames reach the byte limit before a one-second graphic is confirmed short.
+    #[test]
+    fn a_partly_delivered_graphic_is_not_trimmed_to_a_shorter_flash() {
+        let args = <Args as argh::FromArgs>::from_args(&["land2port"], &["--source", "unused", "--keep-text"]).unwrap();
+        let mut shot = GraphicShot::new(24.);
+        let mut layouts = Vec::new();
+        for index in 0..60 {
+            let graphic = (24..44).contains(&index);
+            let frame = DetectedFrame {
+                image: Image::from(image::RgbImage::new(3840, 2160)),
+                detection: Y::default(),
+                objects: if graphic {
+                    vec![]
+                } else {
+                    vec![usls::Hbb::from_xywh(1800., 900., 200., 200.).with_name("face").with_confidence(0.9)]
+                },
+                is_cut: false,
+            };
+            let ready = shot.push(frame, None, graphic, &args, |_| Ok(1.)).unwrap();
+            layouts.extend(ready.into_iter().map(|frame| frame.is_graphic));
+        }
+        layouts.extend(shot.finish().into_iter().map(|frame| frame.is_graphic));
+        let whole: Vec<_> = (0..60).filter(|&index| layouts[index]).collect();
+        assert_eq!(whole, Vec::from_iter(24..44));
     }
 }
