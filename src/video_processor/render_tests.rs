@@ -222,11 +222,7 @@ pub(super) fn render_sequence<T>(
     }).collect();
     for ready in stage(input, &args) {
         let frame = &ready.frame;
-        let objects = if graphics::enabled(&args) {
-            ready.crop_objects(&args)
-        } else {
-            frame.objects.iter().collect()
-        };
+        let objects = ready.crop_objects(&args);
         render_frame(
             &mut processor,
             &mut target,
