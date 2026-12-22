@@ -23,12 +23,14 @@ fn loss_holds_subject_until_new_shot() {
         frames.extend((0..12).map(|_| Input::empty()));
         frames.extend((0..16).map(|_| Input::subject(LEFT)));
         frames.extend((0..16).map(|_| Input::empty()));
+        frames.extend((0..16).map(|_| Input::subject(RIGHT)));
+        frames.extend((0..16).map(|_| Input::empty()));
         frames.push(Input {
             cut: true,
             ..Input::empty()
         });
         frames.extend((0..11).map(|_| Input::empty()));
-        frames.extend((0..16).map(|_| Input::subject(RIGHT)));
+        frames.extend((0..16).map(|_| Input::subject(LEFT)));
         frames.extend((0..16).map(|_| Input::empty()));
         let pictures = render_frames(processor, SOURCE, 24, window, &[], &frames, |p| {
             (p.camera(SOURCE.0), p.identity())
@@ -36,12 +38,15 @@ fn loss_holds_subject_until_new_shot() {
         let identities: Vec<_> = pictures.iter().map(|&(_, id)| id).collect();
         assert_eq!(identities, (0..frames.len()).collect::<Vec<_>>());
         near(pictures[0].0, MIDDLE);
-        near(pictures[44].0, MIDDLE);
+        near(pictures[76].0, MIDDLE);
         for &(camera, _) in &pictures[28..44] {
             near(camera, LEFT);
         }
-        for &(camera, _) in &pictures[72..] {
+        for &(camera, _) in &pictures[60..76] {
             near(camera, RIGHT);
+        }
+        for &(camera, _) in &pictures[104..] {
+            near(camera, LEFT);
         }
     }
     check(HistorySmoothingVideoProcessor::new(), WINDOW);
@@ -240,7 +245,9 @@ fn loss_holds_the_selected_layout() {
                 ..Input::empty()
             })
             .collect();
-        frames.extend((0..18).map(|_| Input::empty()));
+        frames.extend((0..8).map(|_| Input::empty()));
+        frames.push(Input::subject(LEFT));
+        frames.extend((0..12).map(|_| Input::empty()));
         let panes = render_frames(
             HistorySmoothingVideoProcessor::new(),
             SOURCE,

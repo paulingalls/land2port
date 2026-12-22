@@ -231,6 +231,19 @@ fn select_layout(
         return camera.clone();
     }
     let departure = frames.iter().position(|frame| !similar(first, frame));
+    if crop::crop_types_different(camera, &first.crop)
+        && !matches!(camera, CropResult::Resize(_))
+        && !matches!(first.crop, CropResult::Resize(_))
+    {
+        // Held targets during a loss cannot confirm a change of subject layout.
+        let evidence = frames
+            .range(..departure.unwrap_or(frames.len()))
+            .filter(|frame| frame.object_count > 0)
+            .count();
+        if evidence < (window / 4).max(2) {
+            return camera.clone();
+        }
+    }
     match departure {
         Some(i) if i < (window / 4).max(1) => camera.clone(),
         Some(i) if crop::crop_types_different(camera, &first.crop) => {
