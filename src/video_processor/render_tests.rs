@@ -69,7 +69,7 @@ fn new_scene_cannot_steer_buffered_frames_from_the_old_scene() {
     let values = render_cuts(
         HistorySmoothingVideoProcessor::new(),
         &[(0., false), (200., false), (200., true)],
-        150,
+        100,
     );
     assert!(
         matches!(values.as_slice(), [0..=10, 0..=10, 245..=255]),

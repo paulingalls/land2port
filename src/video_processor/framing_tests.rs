@@ -56,27 +56,27 @@ fn loss_holds_subject_until_new_shot() {
 
 #[test]
 fn graphic_during_loss_preserves_full_frame() {
-    for flags in ["--keep-text", "--prioritize-text"] {
+    fn check(processor: impl VideoProcessor, window: usize, prioritize_text: bool) {
+        // OCR is outside this boundary, so only text priority changes the result here.
+        let flags = if prioritize_text {
+            &["--prioritize-text"][..]
+        } else {
+            &[]
+        };
         let mut frames: Vec<_> = (0..12).map(|_| Input::subject(LEFT)).collect();
         frames.extend((0..12).map(|_| Input {
             graphic: true,
-            ..if flags == "--keep-text" {
-                Input::empty()
-            } else {
+            ..if prioritize_text {
                 Input::subject(RIGHT)
+            } else {
+                Input::empty()
             }
         }));
         frames.extend((0..12).map(|_| Input::empty()));
         frames.extend((0..12).map(|_| Input::subject(LEFT)));
-        let pictures = render_frames(
-            HistorySmoothingVideoProcessor::new(),
-            SOURCE,
-            24,
-            WINDOW,
-            &[flags],
-            &frames,
-            |p| (p.camera(SOURCE.0), p.row(99)[54], p.row(68)[102]),
-        );
+        let pictures = render_frames(processor, SOURCE, 24, window, flags, &frames, |p| {
+            (p.camera(SOURCE.0), p.row(99)[54], p.row(68)[102])
+        });
         let (_, lower, right) = pictures[20];
         assert!(
             lower < 10 && right > 180,
@@ -85,6 +85,19 @@ fn graphic_during_loss_preserves_full_frame() {
         for &(camera, _, _) in &pictures[28..36] {
             near(camera, LEFT);
         }
+    }
+    for prioritize_text in [false, true] {
+        check(
+            HistorySmoothingVideoProcessor::new(),
+            WINDOW,
+            prioritize_text,
+        );
+        check(
+            SimpleSmoothingVideoProcessor::new(),
+            WINDOW,
+            prioritize_text,
+        );
+        check(SimpleSmoothingVideoProcessor::new(), 0, prioritize_text);
     }
 }
 
@@ -136,6 +149,38 @@ fn steady_motion_stays_visible_with_a_monotone_pan() {
 }
 
 #[test]
+fn an_interrupted_pan_ends_at_the_last_confirmed_subject() {
+    let cameras = |rate, frames: &[Input]| {
+        render_frames(
+            HistorySmoothingVideoProcessor::new(),
+            SOURCE,
+            rate,
+            4,
+            &[],
+            frames,
+            |p| p.camera(SOURCE.0),
+        )
+    };
+    let step = (RIGHT - LEFT) / 15.;
+    let mut lost: Vec<_> = (0_u32..28)
+        .map(|i| Input::subject(LEFT + step * i.saturating_sub(12) as f32))
+        .collect();
+    lost.extend((0..24).map(|_| Input::empty()));
+    near(*cameras(24, &lost).last().unwrap(), RIGHT);
+
+    let mut graphic: Vec<_> = (0..12).map(|_| Input::subject(LEFT)).collect();
+    graphic.extend((0..2).map(|_| Input::subject(RIGHT)));
+    graphic.extend((0..12).map(|_| Input {
+        graphic: true,
+        ..Input::empty()
+    }));
+    graphic.extend((0..12).map(|_| Input::subject(RIGHT)));
+    for &camera in &cameras(60, &graphic)[26..] {
+        near(camera, RIGHT);
+    }
+}
+
+#[test]
 fn reacquisition_takes_time_without_a_single_frame_snap() {
     for (rate, window) in [(24, 24), (30, 4), (60, 1)] {
         for short_tail in [false, true] {
@@ -182,6 +227,11 @@ fn reacquisition_takes_time_without_a_single_frame_snap() {
                     "{rate} fps arrived in {} intervals",
                     arrived + 1 - departed
                 );
+                assert!(
+                    arrived + 1 - departed >= window,
+                    "{rate} fps left look-ahead unused: {} of {window} intervals",
+                    arrived + 1 - departed
+                );
                 near(*cameras.last().unwrap(), RIGHT);
             }
         }
@@ -190,15 +240,17 @@ fn reacquisition_takes_time_without_a_single_frame_snap() {
 
 #[test]
 fn quiet_subject_and_isolated_outlier_do_not_move_camera() {
-    let frames: Vec<_> = (0..110)
-        .map(|i| match i {
-            0 | 16..=27 => Input::subject(LEFT),
-            1..=15 => Input::subject(LEFT + (i % 5) as f32),
-            28 | 45 | 62 | 109 => Input::subject(RIGHT),
-            29..=40 | 46..=56 | 63..=97 => Input::empty(),
-            _ => Input::subject(LEFT),
-        })
+    // Movement just inside the deadband must outlast the look-ahead to tempt a pan.
+    let mut frames: Vec<_> = (0..30)
+        .map(|i| Input::subject(LEFT + 3. * (i % 5) as f32))
         .collect();
+    frames.extend((0..110).map(|i| match i {
+        0 | 16..=27 => Input::subject(LEFT),
+        1..=15 => Input::subject(LEFT + (i % 5) as f32),
+        28 | 45 | 62 | 109 => Input::subject(RIGHT),
+        29..=40 | 46..=56 | 63..=97 => Input::empty(),
+        _ => Input::subject(LEFT),
+    }));
     let cameras = render_frames(
         HistorySmoothingVideoProcessor::new(),
         SOURCE,
@@ -238,10 +290,7 @@ fn quiet_subject_and_isolated_outlier_do_not_move_camera() {
 
 #[test]
 fn loss_holds_the_selected_layout() {
-    for (stack, flags) in [
-        (true, &["--use-stack-crop", "--keep-text"][..]),
-        (false, &[][..]),
-    ] {
+    for (stack, flags) in [(true, &["--use-stack-crop"][..]), (false, &[][..])] {
         let mut frames: Vec<_> = (0..12)
             .map(|_| Input {
                 centres: vec![LEFT, RIGHT],
