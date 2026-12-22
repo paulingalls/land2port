@@ -19,14 +19,16 @@ fn wide_stack(top: (f32, f32), bottom: (f32, f32)) -> CropResult {
 
 #[test]
 fn two_faces_in_both_panes_require_strictly_more_than_half_overlap() {
+    // Panes at y = 0 keep their heights free of rounding, so 480 shares exactly half.
+    let height = 960. * (8. / 9.);
     for left in [479., 480., 481.] {
-        let boxes = [(left, 400., 1000., 100.), (1000., 400., 840., 100.)];
+        let boxes = [(left, 0., 1000., 100.), (1000., 0., 840., 100.)];
         let largest = CropResult::Single(CropArea::new(left + 95., 0., 810., 1080.));
         assert_eq!(crop(false, 1920., 1080., &boxes), largest);
         let expected = if left == 481. {
             largest
         } else {
-            wide_stack((left, 450.), (960., 450.))
+            wide_stack((left, height / 2.), (960., height / 2.))
         };
         assert_eq!(
             crop(true, 1920., 1080., &boxes),
@@ -70,6 +72,15 @@ fn vertically_offset_panes_use_shared_area_and_face_height() {
         bottom,
         CropArea::new(960., 500. - top.height / 2., 960., top.height)
     );
+    // The same overlap, with the upper face missing from the first pane instead.
+    let CropResult::Stacked(top, bottom) = crop(true, 1920., 1080., &boxes(540., 450., 0.)) else {
+        panic!("expected a pane for the upper face");
+    };
+    assert_eq!(
+        top,
+        CropArea::new(540., 500. - bottom.height / 2., 960., bottom.height)
+    );
+    assert_eq!(bottom, CropArea::new(960., 0., 960., 960. * (8. / 9.)));
 }
 
 #[test]
