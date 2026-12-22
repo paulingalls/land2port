@@ -1,3 +1,4 @@
+use crate::caption_layout::Placement;
 use crate::crop::CropResult;
 use crate::video_processor_utils;
 use crate::video_sink::make_even;
@@ -175,7 +176,7 @@ pub fn create_cropped_image(
     image: &Image,
     crop_result: &CropResult,
     target_width: u32,
-) -> Result<Image> {
+) -> Result<(Image, Placement)> {
     // Borrow the inner RgbImage directly (no clone); the crops are read-only.
     let src = &image.image;
     let (frame_w, frame_h) = src.dimensions();
@@ -216,8 +217,7 @@ pub fn create_cropped_image(
             // Overlay the scaled image at the calculated y offset
             image::imageops::overlay(&mut result, &scaled, 0, y_offset as i64);
 
-            // Convert back to usls::Image
-            Ok(Image::from(result))
+            Ok((Image::from(result), Placement::Bottom))
         }
         CropResult::Stacked(crop1, crop2) => {
             // For stacked crops, we create a 9:16 image by:
@@ -288,8 +288,7 @@ pub fn create_cropped_image(
             // Copy the second crop to the bottom portion
             image::imageops::overlay(&mut result, &scaled2, 0, top_height as i64);
 
-            // Convert back to usls::Image
-            Ok(Image::from(result))
+            Ok((Image::from(result), Placement::Split { seam: top_height, height: target_height }))
         }
         CropResult::Resize(crop) => {
             // For resize, we want to resize the entire frame to the target width
@@ -325,8 +324,7 @@ pub fn create_cropped_image(
             // Overlay the scaled image at the calculated y offset
             image::imageops::overlay(&mut result, &scaled, 0, y_offset as i64);
 
-            // Convert back to usls::Image
-            Ok(Image::from(result))
+            Ok((Image::from(result), Placement::Bottom))
         }
     }
 }
@@ -404,7 +402,7 @@ mod tests {
         let crop_result = CropResult::Single(crop);
 
         // Create the cropped image with target width of 1080
-        let cropped = create_cropped_image(&image, &crop_result, 1080).unwrap();
+        let (cropped, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
 
         // Verify dimensions - should be 9:16 aspect ratio
         assert_eq!(cropped.width(), 1080); // Width matches target width
@@ -447,7 +445,7 @@ mod tests {
         let crop_result = CropResult::Stacked(crop1, crop2);
 
         // Create the cropped image with target width of 1080
-        let cropped = create_cropped_image(&image, &crop_result, 1080).unwrap();
+        let (cropped, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
 
         // Verify dimensions - should be 9:16 aspect ratio
         assert_eq!(cropped.width(), 1080); // Width matches target width
@@ -488,7 +486,7 @@ mod tests {
         let crop_result = CropResult::Stacked(crop1, crop2);
 
         // Create the cropped image with target width of 1080
-        let cropped = create_cropped_image(&image, &crop_result, 1080).unwrap();
+        let (cropped, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
 
         // Verify dimensions - should be 9:16 aspect ratio
         assert_eq!(cropped.width(), 1080); // Width matches target width
@@ -635,7 +633,7 @@ mod tests {
         let crop_result = CropResult::Resize(crop);
 
         // Create the resized image with target width of 1080
-        let resized = create_cropped_image(&image, &crop_result, 1080).unwrap();
+        let (resized, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
 
         // Verify dimensions - should be 9:16 aspect ratio
         assert_eq!(resized.width(), 1080); // Width matches target width

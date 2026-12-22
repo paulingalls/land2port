@@ -98,10 +98,10 @@ pub fn check_ffmpeg_installed() -> Result<()> {
     Ok(())
 }
 
-/// Burns SRT captions into a video file using ffmpeg with customizable styling
+/// Burns captions into a video file using FFmpeg.
 pub fn burn_captions(
     video_path: &str,
-    srt_path: &str,
+    captions_path: &str,
     output_path: &str,
     style: Option<CaptionStyle>,
 ) -> Result<()> {
@@ -110,7 +110,7 @@ pub fn burn_captions(
     // Build the subtitle filter string with styling options
     let mut filter_str = format!(
         "subtitles={}:force_style='FontName={},FontSize={},PrimaryColour=&H{},Alignment={},MarginV={}",
-        srt_path,
+        captions_path,
         style.font_name,
         style.font_size,
         style.font_color,

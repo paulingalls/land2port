@@ -29,11 +29,10 @@ pub fn process_and_display_crop(
     viewer: &mut VideoSink,
     headless: bool,
 ) -> Result<()> {
-    let cropped_img = metrics::time("crop_render", || {
+    let (cropped_img, placement) = metrics::time("crop_render", || {
         image::create_cropped_image(img, crop_result, img.height() as u32)
     })?;
-    viewer.write_frame(cropped_img, headless)?;
-    Ok(())
+    viewer.write_frame(cropped_img, placement, headless)
 }
 
 /// Calculates the total area covered by a collection of HBBs

@@ -12,7 +12,7 @@ Land2Port detects subjects such as faces or heads in landscape video and crops t
   - Stacks two 9:8 crops for widely spaced subjects, with one person per row for two people or a pair per row for four
   - **Advanced 3-head cropping**: Specialized logic for 3-person interviews with optimized aspect ratios (9:6 + 9:10)
 - **🎙️ AI Transcription (optional)**: Generates SRT captions using OpenAI Whisper when `--add-captions` is enabled
-- **🎨 Caption Styling**: Customizable caption appearance with fonts, colors, and positioning
+- **🎨 Caption Placement**: Captions sit on the split seam or in the bottom border of boxed layouts
 - **⚡ Smooth Transitions**: Prevents jarring crop changes with intelligent smoothing
 - **🔧 Flexible Configuration**: Extensive command-line options for customization
 - **🎥 Cut Detection**: Intelligent scene cut detection to optimize processing
@@ -224,6 +224,8 @@ Both caption modes require an audio track. Cue times are relative to the first d
 
 `--captions-file` copies the supplied file into the run directory as `transcript.srt`. It runs entirely locally, skips MP3 compression and requires no API key. An empty or whitespace-only file delivers the video with aligned audio and no captions. A nonblank SRT with no readable cue fails before video processing.
 
+With either caption mode, captions stay in the bottom border of boxed layouts and center on the seam of split layouts. A cue that spans a layout change moves with the rendered frame. ASS uses centisecond timestamps. Frames at least 11 ms apart, up to about 90 fps, can show a placement change on the first new frame. With closer frame times, the caption may move one frame late.
+
 ## Output Structure
 
 The tool creates a timestamped output directory. With `--add-captions`, the following files are produced:
@@ -232,11 +234,15 @@ The tool creates a timestamped output directory. With `--add-captions`, the foll
 runs/20241201_143022/
 ├── extracted_audio.mp4      # Audio aligned to the video timeline
 ├── compressed_audio.mp3     # Compressed audio for transcription
-├── transcript.srt           # Captions used for burn-in
+├── transcript.srt           # Source captions
+├── transcript.ass           # Captions converted to ASS
+├── positioned-captions.ass  # Captions split and positioned for burn-in
 ├── processed_video.mp4      # Cropped video without audio
 ├── captioned_video.mp4      # Video with burned-in captions
 └── final_output.mp4         # Final video with audio
 ```
+
+Nonblank local SRT runs also retain `positioned-captions.ass`. Blank local SRT runs skip ASS conversion and burn-in.
 
 With neither caption flag, the converter delivers silent video and skips audio extraction.
 
