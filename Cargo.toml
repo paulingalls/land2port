@@ -5,6 +5,8 @@ edition = "2024"
 
 [dependencies]
 anyhow = { version = "1" }
+tempfile = "3"
+ttf-parser = "0.25.1"
 argh = "0.1.13"
 # Upstream usls, pinned. Device features (coreml/cuda/tensorrt) are added
 # per-platform below so macOS doesn't pull the CUDA/TensorRT ORT providers.
@@ -28,6 +30,3 @@ usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d384355181441
 
 [target.'cfg(target_os = "linux")'.dependencies]
 usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d38435518144172de65c5268f0965c84fa", features = ["cuda", "tensorrt"] }
-
-[dev-dependencies]
-tempfile = "3"

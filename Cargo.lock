@@ -1484,6 +1484,7 @@ dependencies = [
  "slsl",
  "tempfile",
  "tokio",
+ "ttf-parser",
  "usls",
  "video-rs",
 ]

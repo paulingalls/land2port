@@ -155,3 +155,13 @@ def assert_caption(mask, reference, layout, lines):
         assert overlap / max(len(glyphs), len(expected)) > tolerance, (
             name, overlap, len(glyphs), len(expected)
         )
+
+
+def styled_ink(frame):
+    pixels = {}
+    for index, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3])):
+        if min(g, b) > 150 and min(g, b) - r > 85:
+            pixels[(index % WIDTH, index // WIDTH)] = "cyan"
+        elif r > 165 and r - max(g, b) > 115:
+            pixels[(index % WIDTH, index // WIDTH)] = "red"
+    return pixels

@@ -1,6 +1,6 @@
 # Land2Port
 
-Land2Port detects subjects such as faces or heads in landscape video and crops the video to 9:16 portrait format. It can burn captions from a local SRT or generate them with OpenAI Whisper.
+Land2Port detects subjects such as faces or heads in landscape video and crops the video to 9:16 portrait format. It can burn captions from a local SRT or styled ASS, or generate them with OpenAI Whisper.
 
 ## Features
 
@@ -12,7 +12,7 @@ Land2Port detects subjects such as faces or heads in landscape video and crops t
   - Stacks two 9:8 crops for widely spaced subjects, with one person per row for two people or a pair per row for four
   - **Advanced 3-head cropping**: Specialized logic for 3-person interviews with optimized aspect ratios (9:6 + 9:10)
 - **🎙️ AI Transcription (optional)**: Generates SRT captions using OpenAI Whisper when `--add-captions` is enabled
-- **🎨 Caption Placement**: Captions sit on the split seam or in the bottom border of boxed layouts
+- **🎨 Caption Placement**: Captions sit on the split seam. In boxed layouts, styled ASS uses the supplied placement and SRT sits in the bottom border
 - **⚡ Smooth Transitions**: Prevents jarring crop changes with intelligent smoothing
 - **🔧 Flexible Configuration**: Extensive command-line options for customization
 - **🎥 Cut Detection**: Intelligent scene cut detection to optimize processing
@@ -78,6 +78,9 @@ cargo run --release -- --source ./video/input.mp4 --add-captions --output-filepa
 
 # Burn captions from an existing SRT
 cargo run --release -- --source ./video/input.mp4 --captions-file ./captions.srt --output-filepath ./portrait.mp4
+
+# Burn caller-styled ASS captions
+cargo run --release -- --headless --source ./video/input.mp4 --captions-file ./captions.ass --output-filepath ./portrait.mp4
 ```
 
 ### Advanced Usage
@@ -134,7 +137,7 @@ cargo run --release -- \
 #### Processing Options
 - `--headless`: Run without GUI display
 - `--add-captions`: Extract audio, transcribe to SRT with Whisper, burn captions into the processed video, and recombine with synchronized audio
-- `--captions-file <path>` burns an existing SRT and keeps the aligned source audio. The CLI rejects using both caption flags together.
+- `--captions-file <path>` burns an existing SRT or styled ASS and keeps the aligned source audio. The CLI rejects using both caption flags together.
 
 ## How It Works
 
@@ -224,9 +227,15 @@ The tool includes sophisticated logic for handling 3-head scenarios:
 
 Both caption modes require an audio track. Cue times are relative to the first displayed video frame. Land2Port trims earlier audio, pads late audio with silence and stops extraction at the end of the rendered video. A 20 ms threshold for inserting or dropping samples avoids hard corrections for small timestamp fluctuations.
 
-`--captions-file` copies the supplied file into the run directory as `transcript.srt`. It runs entirely locally, skips MP3 compression and requires no API key. A nonblank local SRT with no readable cue fails before video processing.
+`--captions-file` stages a copy as `transcript.srt` or `transcript.ass`. It runs locally and requires no API key. A nonblank SRT with no readable cue fails before video processing.
 
-With either caption mode, captions stay in the bottom border of boxed layouts and center on the seam of split layouts. A cue that spans a layout change moves with the rendered frame. ASS uses centisecond timestamps. When consecutive frames are at least 11 ms apart, up to about 90 fps, placement changes on the first frame of the new layout. With closer frame times, the caption may move one frame late.
+For `.ass`, supply UTF-8, with an optional BOM. The file controls words, line breaks, fonts, colours, inline highlighting and margins. Land2Port keeps the supplied Alignment and MarginV in boxed Single and Resize layouts. At 1080×1920, Single places the picture in rows [120, 1560) and the lower black border in rows [1560, 1920). Resize has its own picture bounds. SRT and Whisper captions use Land2Port's default style and sit in the bottom border in boxed layouts.
+
+In a split layout, Land2Port centres the caption on the rendered seam. A cue spanning a layout change moves with the rendered frame. ASS uses centisecond timestamps. When consecutive frames are at least 11 ms apart, up to about 90 fps, placement changes on the first frame of the new layout. With closer frame times it may move one frame late. Positive gaps stay blank. A short word highlight can fall between frames. Keep the complete phrase in every consecutive event to keep it visible throughout. A one-centisecond overlap is resolved at the next cue's start.
+
+Before video processing, Land2Port checks the script resolution, Events format, Dialogue and style references. A section after `[Events]`, an overlap longer than one centisecond, or a non-empty Dialogue Effect is an error. Override tags `\pos`, `\move`, `\an`, `\a`, `\org`, `\clip`, `\iclip`, `\p`, `\t`, `\fad`, `\fade`, `\k`, `\K`, `\kf` and `\ko` are refused. They can override placement or restart animation when a cue is split. Errors identify the caption file and the offending line where applicable.
+
+Install the fonts named in style definitions and inline `\fn` tags. Land2Port verifies libass's selected face before processing video and reports missing fonts by name. A family name can resolve to a different weight in the same family. A missing individual glyph may use a fallback font.
 
 ## Output Structure
 
@@ -237,14 +246,14 @@ runs/20241201_143022/
 ├── extracted_audio.mp4      # Audio aligned to the video timeline
 ├── compressed_audio.mp3     # Compressed audio for transcription
 ├── transcript.srt           # Source captions
-├── transcript.ass           # Captions converted to ASS
+├── transcript.ass           # Caller ASS or captions converted from SRT
 ├── positioned-captions.ass  # Captions split and positioned for burn-in
 ├── processed_video.mp4      # Cropped video without audio
 ├── captioned_video.mp4      # Video with burned-in captions
 └── final_output.mp4         # Final video with audio
 ```
 
-Nonblank local SRT runs also retain `positioned-captions.ass`. In either caption mode, an empty or whitespace-only transcript skips ASS conversion and burn-in and delivers the video with aligned audio.
+Nonblank local SRT and ASS runs also retain `positioned-captions.ass`. An empty or whitespace-only caption file delivers the video with aligned audio and skips burn-in.
 
 With neither caption flag, the converter delivers silent video and skips audio extraction.
 

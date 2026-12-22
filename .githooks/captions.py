@@ -30,7 +30,7 @@ def slate_source(directory):
     return image
 
 
-def fixture(directory, name, shots, *, fast=False):
+def fixture(directory, name, shots, *, fast=False, rate=None):
     source = directory / f"{name}.mov"
     sequence = directory / f"{name}-frames"
     sequence.mkdir()
@@ -39,11 +39,13 @@ def fixture(directory, name, shots, *, fast=False):
         for _ in range(count):
             (sequence / f"{index:03d}.ppm").symlink_to(image)
             index += 1
-    rate = "60" if fast else "6"
+    rate_arg = str(rate) if rate is not None else "60" if fast else "6"
     pts = r"if(gte(N\,2)\,N+108\,N)" if fast else r"PTS+12+2*gte(N\,6)+3*gte(N\,11)"
     audio = "anull" if fast else "adelay=500:all=1,asetpts=PTS+2.25/TB"
+    if rate is not None:
+        pts, audio = "PTS", "anull"
     command(
-        "ffmpeg", "-v", "error", "-framerate", rate, "-i", sequence / "%03d.ppm",
+        "ffmpeg", "-v", "error", "-framerate", rate_arg, "-i", sequence / "%03d.ppm",
         "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=1",
         "-vf", f"setpts={pts}", "-af", audio, "-fps_mode", "passthrough",
         "-c:v", "libx264", "-bf", "3", "-video_track_timescale", "15360",
@@ -111,11 +113,12 @@ def decoded_frames(output):
     return [rgb[offset:offset + frame_size] for offset in range(0, len(rgb), frame_size)]
 
 
-def delivery(source, srt, attempt, **options):
+def delivery(source, srt, attempt, *, extension="srt", **options):
     result, output, runs = run_cli(source, srt, attempt, **options)
     assert result.returncode == 0, f"Exit {result.returncode}\n{result.stderr}"
     run, = runs.iterdir()
-    assert (run / "transcript.srt").read_bytes() == srt.read_bytes()
+    staged = run / f"transcript.{extension}"
+    assert staged.is_file() and staged.read_bytes() == srt.read_bytes(), staged
     assert not list(run.rglob("*.mp3")), f"Upload audio found under {run}"
     return output
 

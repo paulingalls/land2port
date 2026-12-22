@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod ass_captions;
 mod audio;
 mod caption_layout;
 mod cli;
@@ -190,10 +191,20 @@ async fn main() -> Result<()> {
     let output_dir = create_output_dir()?;
     println!("Created output directory: {}", output_dir);
     let srt_path = format!("{}/transcript.srt", output_dir);
-    if let Some((path, bytes)) = local_captions {
+    let ass_path = format!("{output_dir}/transcript.ass");
+    let mut styled = false;
+    let mut caller_ass = None;
+    if let Some((path, bytes)) = &local_captions {
+        styled = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("ass"));
+        let blank = captions_are_blank(bytes);
+        if styled && !blank {
+            caller_ass = Some(ass_captions::validate(bytes)
+                .with_context(|| format!("Invalid ASS captions in {}", path.display()))?);
+        }
         // The subtitles filter interprets colons and quotes in the supplied path.
-        fs::write(&srt_path, &bytes).with_context(|| format!("Staging captions in {srt_path}"))?;
-        if !captions_are_blank(&bytes) {
+        let staged = if styled { &ass_path } else { &srt_path };
+        fs::write(staged, bytes).with_context(|| format!("Staging captions in {staged}"))?;
+        if !styled && !blank {
             validate_captions(&srt_path, path)?;
         }
     }
@@ -284,22 +295,30 @@ async fn main() -> Result<()> {
             println!("Transcription completed successfully");
         }
 
-        let captions = fs::read(&srt_path).with_context(|| format!("Reading captions from {srt_path}"))?;
+        let staged = if styled { &ass_path } else { &srt_path };
+        let captions = fs::read(staged).with_context(|| format!("Reading captions from {staged}"))?;
         let captioned_video = if captions_are_blank(&captions) {
             processed_video
         } else {
             let captioned_video = format!("{}/captioned_video.mp4", output_dir);
             println!("Burning captions into video...");
             metrics::time("burn_captions", || {
-                let converted = format!("{output_dir}/transcript.ass");
                 let positioned = format!("{output_dir}/positioned-captions.ass");
-                let status = Command::new("ffmpeg")
-                    .args(["-v", "error", "-format_whitelist", "srt", "-i", &srt_path, &converted])
-                    .status()
-                    .context("converting SRT captions to ASS")?;
-                anyhow::ensure!(status.success(), "converting SRT captions to ASS failed: {status}");
-                processed.caption_layout.write_ass(Path::new(&converted), Path::new(&positioned))?;
-                audio::burn_captions(&processed_video, &positioned, &captioned_video, None)
+                let converted;
+                let (document, style) = if let Some(document) = caller_ass {
+                    (document, None)
+                } else {
+                    let status = Command::new("ffmpeg")
+                        .args(["-v", "error", "-format_whitelist", "srt", "-i", &srt_path, &ass_path])
+                        .status()
+                        .context("converting SRT captions to ASS")?;
+                    anyhow::ensure!(status.success(), "converting SRT captions to ASS failed: {status}");
+                    converted = fs::read_to_string(&ass_path).context("reading converted ASS captions")?;
+                    let document = caption_layout::AssDocument::parse(&converted, false)?;
+                    (document, Some(audio::CaptionStyle::default()))
+                };
+                processed.caption_layout.write_ass(document, Path::new(&positioned))?;
+                audio::burn_captions(&processed_video, &positioned, &captioned_video, style)
             })?;
             println!("Captions burned successfully");
             captioned_video

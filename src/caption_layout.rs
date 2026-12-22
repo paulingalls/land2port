@@ -40,10 +40,15 @@ impl CaptionLayout {
         }
     }
 
-    pub fn write_ass(&self, converted: &Path, positioned: &Path) -> Result<()> {
-        let input = fs::read_to_string(converted).context("reading converted ASS captions")?;
-        let width = resolution(&input, "PlayResX:")?;
-        let height = resolution(&input, "PlayResY:")?;
+    pub fn write_ass(&self, mut document: AssDocument, positioned: &Path) -> Result<()> {
+        let (width, height) = (document.width, document.height);
+        document.repair_timing();
+        let AssDocument {
+            mut output,
+            format,
+            cues,
+            ..
+        } = document;
         let mut starts = self
             .starts
             .iter()
@@ -58,43 +63,6 @@ impl CaptionLayout {
             .collect::<Vec<_>>();
         starts.first_mut().context("no rendered caption layouts")?.0 = 0;
 
-        let mut output = String::new();
-        let mut in_events = false;
-        let mut format = None;
-        let mut cues = Vec::new();
-        for line in input.lines() {
-            if line.starts_with('[') {
-                in_events = line == "[Events]";
-            }
-            if in_events && let Some(fields) = line.strip_prefix("Format:") {
-                format = Some(EventFormat::parse(fields)?);
-            }
-            if in_events && let Some(dialogue) = line.strip_prefix("Dialogue:") {
-                let format = format.as_ref().context("missing ASS event format")?;
-                let fields = dialogue.splitn(format.count, ',').collect::<Vec<_>>();
-                ensure!(fields.len() == format.count, "incomplete ASS dialogue");
-                cues.push(Cue {
-                    start: parse_time(fields[format.start])?,
-                    end: parse_time(fields[format.end])?,
-                    fields,
-                });
-            } else {
-                writeln!(output, "{line}")?;
-            }
-        }
-        let format = format.context("missing ASS event format")?;
-        // FFmpeg rounds a cue's start and duration separately, so adjoining cues can
-        // overlap or part by a centisecond. libass keeps a cue raised by such an
-        // overlap out of place until it ends.
-        let cue_starts = cues.iter().map(|cue| cue.start).collect::<Vec<_>>();
-        for cue in &mut cues {
-            if let Some(&next) = cue_starts
-                .iter()
-                .find(|&&next| next > cue.start && (next - cue.end).abs() <= 1)
-            {
-                cue.end = next;
-            }
-        }
         for (index, &(start, placement)) in starts.iter().enumerate() {
             let end = starts.get(index + 1).map_or(i128::MAX, |next| next.0);
             let shown = cues
@@ -138,26 +106,153 @@ impl CaptionLayout {
     }
 }
 
-struct Cue<'a> {
-    start: i128,
-    end: i128,
+pub struct AssDocument<'a> {
+    width: u32,
+    height: u32,
+    output: String,
+    format: EventFormat,
+    pub cues: Vec<Cue<'a>>,
+    caller_owned: bool,
+}
+
+impl<'a> AssDocument<'a> {
+    pub fn parse(input: &'a str, caller_owned: bool) -> Result<Self> {
+        let width = resolution(input, "PlayResX:", caller_owned)?;
+        let height = resolution(input, "PlayResY:", caller_owned)?;
+        let mut output = String::new();
+        let mut in_events = false;
+        let mut format = None;
+        let mut cues = Vec::new();
+        for (index, line) in input.lines().enumerate() {
+            let number = index + 1;
+            let parsed = if caller_owned {
+                line.trim_start()
+            } else {
+                line
+            };
+            if parsed.starts_with('[') {
+                ensure!(
+                    !caller_owned || !in_events,
+                    "line {number}: section after [Events]"
+                );
+                in_events = parsed.trim_end() == "[Events]";
+            }
+            if in_events && let Some(fields) = parsed.strip_prefix("Format:") {
+                ensure!(
+                    !caller_owned || format.is_none(),
+                    "line {number}: repeated ASS event Format"
+                );
+                let parsed_format = EventFormat::parse(fields, caller_owned)
+                    .with_context(|| format!("line {number}: invalid ASS event Format"))?;
+                if caller_owned {
+                    writeln!(output, "Format: {}", EVENT_FIELDS.join(", "))?;
+                    format = Some(parsed_format);
+                    continue;
+                }
+                format = Some(parsed_format);
+            }
+            if in_events && let Some(dialogue) = parsed.strip_prefix("Dialogue:") {
+                let format = format
+                    .as_ref()
+                    .with_context(|| format!("line {number}: missing ASS event format"))?;
+                cues.push(format.parse_event(dialogue, number)?);
+            } else if !caller_owned || !in_events || !parsed.starts_with("Comment:") {
+                writeln!(output, "{line}")?;
+            }
+        }
+        ensure!(!caller_owned || in_events, "missing ASS [Events] section");
+        ensure!(
+            !caller_owned || !cues.is_empty(),
+            "no readable Dialogue in ASS [Events]"
+        );
+        let format = format.context("missing ASS event format")?;
+        Ok(Self {
+            width,
+            height,
+            output,
+            format,
+            cues,
+            caller_owned,
+        })
+    }
+
+    pub fn font_probe(&self, styles: &[&str]) -> Result<String> {
+        let mut output = self.output.clone();
+        // Check fonts in omitted cues after the rendered sequence so they
+        // cannot change libass's cached face selections for visible cues.
+        let (visible, omitted): (Vec<_>, Vec<_>) =
+            self.cues.iter().partition(|cue| cue.end > cue.start);
+        for cue in visible.into_iter().chain(omitted) {
+            self.format
+                .write_event(&mut output, cue, (0, 100), cue.text())?;
+        }
+        for style in styles {
+            writeln!(
+                output,
+                "Dialogue: 0,0:00:00.00,0:00:01.00,{style},,0,0,0,,Font"
+            )?;
+        }
+        Ok(output)
+    }
+
+    fn repair_timing(&mut self) {
+        let cues = &mut self.cues;
+        if self.caller_owned {
+            cues.retain(|cue| cue.end > cue.start);
+            for index in 1..cues.len() {
+                cues[index - 1].end = cues[index - 1].end.min(cues[index].start);
+            }
+            return;
+        }
+        // FFmpeg rounds a cue's start and duration separately, so adjoining cues can
+        // overlap or part by a centisecond. libass keeps a cue raised by such an
+        // overlap out of place until it ends.
+        let cue_starts = cues.iter().map(|cue| cue.start).collect::<Vec<_>>();
+        for cue in cues {
+            if let Some(&next) = cue_starts
+                .iter()
+                .find(|&&next| next > cue.start && (next - cue.end).abs() <= 1)
+            {
+                cue.end = next;
+            }
+        }
+    }
+}
+
+pub struct Cue<'a> {
+    pub start: i128,
+    pub end: i128,
+    pub line: usize,
     fields: Vec<&'a str>,
 }
 
 impl Cue<'_> {
-    fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         self.fields[self.fields.len() - 1]
     }
+
+    pub fn style(&self) -> &str {
+        self.fields[3].trim()
+    }
+
+    pub fn effect(&self) -> &str {
+        self.fields[8].trim()
+    }
 }
+
+const EVENT_FIELDS: [&str; 10] = [
+    "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text",
+];
 
 struct EventFormat {
     count: usize,
     start: usize,
     end: usize,
+    order: Vec<usize>,
 }
 
 impl EventFormat {
-    fn parse(format: &str) -> Result<Self> {
+    fn parse(format: &str, caller_owned: bool) -> Result<Self> {
         let fields = format.split(',').map(str::trim).collect::<Vec<_>>();
         ensure!(
             fields.last() == Some(&"Text"),
@@ -169,10 +264,51 @@ impl EventFormat {
                 .position(|&field| field == name)
                 .with_context(|| format!("missing ASS {name} event field"))
         };
-        Ok(Self {
-            count: fields.len(),
-            start: field("Start")?,
-            end: field("End")?,
+        if caller_owned {
+            ensure!(
+                fields.len() == EVENT_FIELDS.len(),
+                "unsupported ASS event fields"
+            );
+            let order = EVENT_FIELDS
+                .into_iter()
+                .map(field)
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Self {
+                count: fields.len(),
+                start: 1,
+                end: 2,
+                order,
+            })
+        } else {
+            Ok(Self {
+                count: fields.len(),
+                start: field("Start")?,
+                end: field("End")?,
+                order: (0..fields.len()).collect(),
+            })
+        }
+    }
+
+    fn parse_event<'a>(&self, dialogue: &'a str, line: usize) -> Result<Cue<'a>> {
+        let fields = dialogue.splitn(self.count, ',').collect::<Vec<_>>();
+        ensure!(
+            fields.len() == self.count,
+            "line {line}: incomplete ASS dialogue"
+        );
+        let fields = self
+            .order
+            .iter()
+            .map(|&index| fields[index])
+            .collect::<Vec<_>>();
+        let start = parse_time(fields[self.start])
+            .with_context(|| format!("line {line}: invalid ASS start time"))?;
+        let end = parse_time(fields[self.end])
+            .with_context(|| format!("line {line}: invalid ASS end time"))?;
+        Ok(Cue {
+            start,
+            end,
+            line,
+            fields,
         })
     }
 
@@ -199,27 +335,44 @@ impl EventFormat {
     }
 }
 
-fn resolution(input: &str, label: &str) -> Result<u32> {
-    let value = input
-        .lines()
-        .find_map(|line| line.strip_prefix(label))
-        .with_context(|| format!("missing ASS {label}"))?
-        .trim()
-        .parse()?;
-    ensure!(value > 0, "invalid ASS {label} {value}");
-    Ok(value)
+fn resolution(input: &str, label: &str, caller_owned: bool) -> Result<u32> {
+    let mut in_script_info = false;
+    for (index, line) in input.lines().enumerate() {
+        if line.trim_start().starts_with('[') {
+            in_script_info = line.trim() == "[Script Info]";
+        }
+        if let Some(raw) = line.strip_prefix(label)
+            && (!caller_owned || in_script_info)
+        {
+            let number = index + 1;
+            let value = raw
+                .trim()
+                .parse::<u32>()
+                .with_context(|| format!("line {number}: invalid ASS {label} {raw}"))?;
+            ensure!(value > 0, "line {number}: invalid ASS {label} {value}");
+            return Ok(value);
+        }
+    }
+    anyhow::bail!("missing ASS {label}")
 }
 
 fn parse_time(time: &str) -> Result<i128> {
-    let parts = time
-        .trim()
-        .split([':', '.'])
+    let invalid = || format!("invalid ASS time {time}");
+    let (clock, fraction) = time.trim().split_once('.').with_context(invalid)?;
+    let parts = clock
+        .split(':')
+        .chain([fraction])
         .map(str::parse::<u32>)
         .collect::<std::result::Result<Vec<_>, _>>()
-        .with_context(|| format!("invalid ASS time {time}"))?;
+        .with_context(invalid)?;
     let [hours, minutes, seconds, centiseconds] = parts[..] else {
-        anyhow::bail!("invalid ASS time {time}");
+        anyhow::bail!("{}", invalid());
     };
+    ensure!(
+        minutes < 60 && seconds < 60 && centiseconds < 100,
+        "{}",
+        invalid()
+    );
     Ok(
         ((i128::from(hours) * 60 + i128::from(minutes)) * 60 + i128::from(seconds)) * 100
             + i128::from(centiseconds),
