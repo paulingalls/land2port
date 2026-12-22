@@ -254,8 +254,9 @@ mod tests {
         let args = <Args as argh::FromArgs>::from_args(&["land2port"], &["--source", "unused", "--keep-text"]).unwrap();
         let mut shot = GraphicShot::new(24.);
         let mut layouts = Vec::new();
-        for index in 0..60 {
-            let graphic = (24..44).contains(&index);
+        // The first cut arrives with the buffer full. The second ends a graphic.
+        for index in 0..84 {
+            let graphic = (24..44).contains(&index) || (60..80).contains(&index);
             let frame = DetectedFrame {
                 image: Image::from(image::RgbImage::new(3840, 2160)),
                 detection: Y::default(),
@@ -264,13 +265,13 @@ mod tests {
                 } else {
                     vec![usls::Hbb::from_xywh(1800., 900., 200., 200.).with_name("face").with_confidence(0.9)]
                 },
-                is_cut: false,
+                is_cut: matches!(index, 20 | 80),
             };
             let ready = shot.push(frame, None, graphic, &args, |_| Ok(1.)).unwrap();
             layouts.extend(ready.into_iter().map(|frame| frame.is_graphic));
         }
         layouts.extend(shot.finish().into_iter().map(|frame| frame.is_graphic));
-        let whole: Vec<_> = (0..60).filter(|&index| layouts[index]).collect();
-        assert_eq!(whole, Vec::from_iter(24..44));
+        let whole: Vec<_> = (0..84).filter(|&index| layouts[index]).collect();
+        assert_eq!(whole, Vec::from_iter((24..44).chain(60..80)));
     }
 }

@@ -205,8 +205,8 @@ opens centred, and text graphics can still use the full frame.
   hits confirm letterboxing. Half a second of look-ahead can preserve a
   graphic from the cut, even when its text takes a few frames to appear.
   The shot stays letterboxed until the next cut or confirmed subjects.
-  A graphic that shares its shot with subjects must last at least one second,
-  so a brief gap in detection does not flash a letterbox. In 4K video, buffer
+  A graphic that does not fill its shot must last at least one second, so a
+  brief gap in detection does not flash a letterbox. In 4K video, buffer
   limits can still let a shorter one through.
 - `--prioritize-text` uses the PaddleOCR thresholds frame by frame, including
   frames with selected subjects. It takes precedence when both flags are set.

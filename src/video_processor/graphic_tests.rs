@@ -39,9 +39,13 @@ fn only_confirmed_graphics_survive_cuts_and_misses_in_the_encoded_video() {
             add(&"h".repeat(rate - 2));
             add(&"S".repeat(rate / 2));
             add(&"h".repeat(rate - 1));
-            add(&"S".repeat(rate / 2));
+            // Subjects seen in only half the frames take longest to confirm its end.
+            add("S");
+            add(&".".repeat(rate.div_ceil(4) - count));
+            add(&"S".repeat(count - 1));
             add(&"H".repeat(rate));
-            add(&"S".repeat(rate / 2));
+            // The long graphic is still held when the cut crops the short one after it.
+            add(&"S".repeat(count));
             add(&"h".repeat(rate - 1));
             add("c");
             add(&"S".repeat(rate / 2));
