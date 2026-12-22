@@ -224,7 +224,7 @@ Both caption modes require an audio track. Cue times are relative to the first d
 
 `--captions-file` copies the supplied file into the run directory as `transcript.srt`. It runs entirely locally, skips MP3 compression and requires no API key. An empty or whitespace-only file delivers the video with aligned audio and no captions. A nonblank SRT with no readable cue fails before video processing.
 
-With either caption mode, captions stay in the bottom border of boxed layouts and center on the seam of split layouts. A cue that spans a layout change moves with the rendered frame. ASS uses centisecond timestamps. Frames at least 11 ms apart, up to about 90 fps, can show a placement change on the first new frame. With closer frame times, the caption may move one frame late.
+With either caption mode, captions stay in the bottom border of boxed layouts and center on the seam of split layouts. A cue that spans a layout change moves with the rendered frame. ASS uses centisecond timestamps. When consecutive frames are at least 11 ms apart, up to about 90 fps, placement changes on the first frame of the new layout. With closer frame times, the caption may move one frame late.
 
 ## Output Structure
 
