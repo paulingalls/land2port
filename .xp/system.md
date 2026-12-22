@@ -61,8 +61,10 @@ needs goes in these scripts.
 **Releases**: a branch that lands through XP adds `changes/<branch>.md` with one
 `Bump: major|minor|patch` line, the user-visible change and a `Release steps:`
 line. It never edits `CHANGELOG.md`. After merge, `xp.py release stamp` on clean
-`main` folds the notes into `CHANGELOG.md`, tags and pushes. The tag is the
-version; `Cargo.toml` stays at 0.1.0. Stamping deploys nothing.
+`main` folds the notes into `CHANGELOG.md`, tags and pushes. The pre-commit hook
+copies the staged release version into `Cargo.toml` and updates `Cargo.lock`.
+On the stamp's clean-main checkout, clear a failed stamp with `git reset --hard`
+before rerunning it. Stamping deploys nothing.
 
 **Conventions**:
 - Outputs are silent unless `--add-captions` is set. This is intended.
