@@ -1,4 +1,6 @@
 #!/bin/sh
+# `xp.py release stamp` can only edit JSON manifests, so its commit carries the
+# version into Cargo here. Both files change, or every --locked build fails.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 . .githooks/hook-lib.sh
