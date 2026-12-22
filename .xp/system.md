@@ -17,15 +17,17 @@ Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 shot's opening → `crop::calculate_crop` returns `Single`, `Stacked` or `Resize`
 → a smoother picks the crop → `image::create_cropped_image` renders →
 `video_sink` encodes on its own thread and pairs each frame with its queued time.
-With `--add-captions`, `main.rs` then extracts audio, transcribes, burns in the
-captions and muxes the audio back.
+With either caption flag, `main.rs` extracts aligned audio, burns in captions
+and muxes the audio back. `--captions-file` stages a local SRT before video
+processing and skips burn-in for blank files. `--add-captions` obtains the SRT
+from Whisper after audio extraction.
 
 **Surfaces & acceptance**:
 
 | Surface | Harness | Not covered |
 |---|---|---|
-| CLI conversion | `python3 .githooks/smoke.py`: real binary, CPU, synthetic clips; checks size, frame count, times, damaged input | The test pattern has no face, so detection, stacking and subject framing never run here |
-| Captions and audio | `cargo test --release audio::`: real ffmpeg, local SRT | The CLI cannot take an SRT, so `--add-captions` cannot run end to end without the paid API |
+| CLI conversion | `python3 .githooks/smoke.py` checks size, frame count, times and damaged input on CPU. `python3 .githooks/captions.py` checks subject framing and split layout using decoded pixels from synthetic faces | Real footage and accelerated providers |
+| Captions and audio | `python3 .githooks/captions.py` checks local SRT cues, audio alignment, frame times and input errors through the CLI. `cargo test --release audio::` covers audio extraction, MP3 alignment and mux limits | Paid API transcription has no end-to-end test |
 | Preview window (no `--headless`) | None | All of it |
 | Cloud Run, CUDA, TensorRT | None automated; `deploy/` and `bench/run-bench-cloud.sh` by hand, with approval | All of it |
 
@@ -67,7 +69,7 @@ On the stamp's clean-main checkout, clear a failed stamp with `git reset --hard`
 before rerunning it. Stamping deploys nothing.
 
 **Conventions**:
-- Outputs are silent unless `--add-captions` is set. This is intended.
+- Outputs are silent unless `--captions-file` or `--add-captions` is set.
 - `runs/` receives a directory per run, tests included, under the current
   directory. Set `LAND2PORT_RUNS_DIR` to redirect it.
 - A crop change that helps one clip is checked against two-, three- and

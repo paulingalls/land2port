@@ -1,4 +1,12 @@
 use argh::FromArgs;
+use std::path::PathBuf;
+
+#[derive(Debug)]
+pub enum CaptionSource {
+    Disabled,
+    Api,
+    Local(PathBuf),
+}
 
 /// YOLO Example
 #[derive(FromArgs, Debug)]
@@ -85,6 +93,10 @@ pub struct Args {
     #[argh(switch)]
     pub add_captions: bool,
 
+    /// burn captions from a local SRT file and keep the aligned source audio
+    #[argh(option)]
+    pub captions_file: Option<PathBuf>,
+
     /// output filepath: if set, move the final video to this location
     #[argh(option, default = "String::from(\"\")")]
     pub output_filepath: String,
@@ -94,4 +106,15 @@ pub struct Args {
     /// encode directly over a network mount (e.g. GCS FUSE on Cloud Run)
     #[argh(switch)]
     pub local_stage: bool,
+}
+
+impl Args {
+    pub fn caption_source(&self) -> anyhow::Result<CaptionSource> {
+        match (self.add_captions, &self.captions_file) {
+            (true, Some(_)) => anyhow::bail!("--captions-file conflicts with --add-captions"),
+            (true, None) => Ok(CaptionSource::Api),
+            (false, Some(path)) => Ok(CaptionSource::Local(path.clone())),
+            (false, None) => Ok(CaptionSource::Disabled),
+        }
+    }
 }
