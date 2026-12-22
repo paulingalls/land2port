@@ -483,6 +483,8 @@ pub fn calculate_three_heads_crop(
     }
 }
 
+const DOMINANT_AREA_RATIO: f32 = 1.5;
+
 /// Calculates crop area for four or more heads
 pub fn calculate_four_or_more_heads_crop(
     use_stack_crop: bool,
@@ -490,6 +492,21 @@ pub fn calculate_four_or_more_heads_crop(
     frame_height: f32,
     heads: &[&Hbb],
 ) -> CropResult {
+    let mut ranked;
+    let heads = if use_stack_crop && heads.len() > 4 {
+        // A small face that flickers in and out of detection, such as a wall poster,
+        // must not switch four people between layouts. A near peer still counts:
+        // it could trade places with the fourth face.
+        ranked = heads.to_vec();
+        ranked.sort_by(|a, b| b.area().total_cmp(&a.area()));
+        if ranked[3].area() >= ranked[4].area() * DOMINANT_AREA_RATIO {
+            &ranked[..4]
+        } else {
+            heads
+        }
+    } else {
+        heads
+    };
     let bbox = calculate_bounding_box(heads);
 
     if bbox.width <= frame_height * (3.0 / 4.0) {
@@ -539,7 +556,7 @@ pub fn calculate_four_or_more_heads_crop(
         head_areas
             .iter()
             .enumerate()
-            .all(|(j, &other_area)| i == j || area >= other_area * 1.5)
+            .all(|(j, &other_area)| i == j || area >= other_area * DOMINANT_AREA_RATIO)
     });
 
     if has_dominant_head {
@@ -749,6 +766,9 @@ pub fn select_closest_crop<'a>(
         change_crop
     }
 }
+
+#[cfg(test)]
+mod four_head_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1211,45 +1231,6 @@ mod tests {
                 );
             }
             _ => panic!("Expected stacked crops for far heads case"),
-        }
-    }
-
-    #[test]
-    fn four_spread_faces_stack_in_horizontal_order_even_with_a_dominant_face() {
-        let a = Hbb::from_xyxy(20., 10., 140., 130.);
-        let b = Hbb::from_xyxy(650., 200., 740., 300.);
-        let c = Hbb::from_xyxy(890., 800., 990., 940.);
-        let d = Hbb::from_xyxy(1530., 840., 1720., 1070.);
-        let heads = [&d, &b, &a, &c];
-        let CropResult::Stacked(top, bottom) =
-            calculate_crop(true, false, 1920., 1080., &heads).unwrap()
-        else {
-            panic!("expected a pair per row");
-        };
-        for (row, pair) in [(&top, [&a, &b]), (&bottom, [&c, &d])] {
-            assert!((row.width / row.height - 9. / 8.).abs() < 0.001);
-            assert!(row.x >= 0. && row.x + row.width <= 1920.);
-            assert!(row.y >= 0. && row.y + row.height <= 1080.);
-            for face in pair {
-                assert!(row.x <= face.xmin() && row.x + row.width >= face.xmax());
-                assert!(row.y <= face.ymin() && row.y + row.height >= face.ymax());
-            }
-        }
-        assert!(top.x + top.width <= c.xmin() && bottom.x >= b.xmax());
-        assert_eq!(
-            calculate_crop(false, false, 1920., 1080., &heads).unwrap(),
-            calculate_single_head_crop(1920., 1080., &d)
-        );
-        let extra = Hbb::from_xyxy(1250., 400., 1350., 500.);
-        let middle = Hbb::from_xyxy(1050., 400., 1150., 500.);
-        for group in [
-            [&a, &b, &c, &d, &extra].as_slice(),
-            &[&b, &c, &extra, &middle],
-        ] {
-            assert!(matches!(
-                calculate_crop(true, false, 1920., 1080., group).unwrap(),
-                CropResult::Single(_)
-            ));
         }
     }
 
