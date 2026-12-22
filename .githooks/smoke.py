@@ -1,9 +1,47 @@
-"""Check frame counts and presentation times through the release CLI on CPU."""
+"""Check frame counts, presentation times and peak memory through the CPU CLI."""
 
 import json
+import os
+import platform
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+def check_memory(root, label, frame_counts, *, keep_text=False):
+    peaks = []
+    for frames in frame_counts:
+        source = root / f"{label}-{frames}.mp4"
+        output = root / f"{label}-{frames}-portrait.mp4"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc2=size=320x180:rate=10", "-frames:v", str(frames),
+            "-c:v", "libx264", str(source),
+        ], check=True)
+        command = [
+            "cargo", "run", "--locked", "--release", "--", "--headless",
+            "--device", "cpu:0", "--object", "face", "--source", str(source),
+            "--output-filepath", str(output),
+        ]
+        if keep_text:
+            command.append("--keep-text")
+        with subprocess.Popen(command) as conversion:
+            # Cargo execs the converter on Unix, so this is its own peak RSS.
+            _, status, usage = os.wait4(conversion.pid, 0)
+            conversion.returncode = os.waitstatus_to_exitcode(status)
+            if conversion.returncode:
+                raise subprocess.CalledProcessError(conversion.returncode, command)
+        peaks.append(usage.ru_maxrss * (1 if platform.system() == "Darwin" else 1024))
+        if keep_text:
+            stages = json.loads(Path(f"{output}.metrics.json").read_text())["stages"]
+            ocr_calls = stages.get("ocr", {}).get("count", 0)
+            if ocr_calls != frames:
+                raise SystemExit(f"{label}: expected {frames} OCR calls, got {ocr_calls}")
+    growth = peaks[1] - peaks[0]
+    print(f"{label} {frame_counts}: peak RSS {peaks} bytes, growth {growth} bytes")
+    if growth >= 300_000_000:
+        raise SystemExit(f"{label}: peak RSS growth must be below 300,000,000 bytes")
+
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -94,3 +132,10 @@ with tempfile.TemporaryDirectory() as directory:
     if actual != expected:
         raise SystemExit(f"Corrupt packet recovery expected {expected}, got {actual}")
     print("Verified nine playable frames and the gap left by a corrupt packet")
+
+    if platform.machine().lower() in ("arm64", "aarch64"):
+        check_memory(root, "keep-text", (20, 80), keep_text=True)
+        # Detector-only growth needs a wider frame range to exceed the limit.
+        check_memory(root, "detector", (20, 160))
+    else:
+        print("Skipping Arm inference memory checks on this architecture")

@@ -4,7 +4,7 @@ use crate::config;
 use crate::crop;
 use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
-use crate::metrics;
+use crate::{inference, metrics};
 use crate::still_faces::{DetectedFrame, StillFaces};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
@@ -152,7 +152,9 @@ pub trait VideoProcessor {
             };
 
             let is_graphic = if (objects.is_empty() && args.keep_text) || args.prioritize_text {
-                let ys = metrics::time("ocr", || text_model.forward(std::slice::from_ref(image)))?;
+                let ys = metrics::time("ocr", || {
+                    inference::run(|| text_model.forward(std::slice::from_ref(image)))
+                })?;
 
                 if !ys[0].hbbs.is_empty() {
                     if !args.headless {
@@ -188,7 +190,7 @@ pub trait VideoProcessor {
             }
 
             viewer.queue_times(batch.times);
-            let detections = metrics::time("detect", || model.forward(&images))?;
+            let detections = metrics::time("detect", || inference::run(|| model.forward(&images)))?;
 
             anyhow::ensure!(
                 images.len() == detections.len(),
