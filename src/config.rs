@@ -78,6 +78,29 @@ pub fn build_config(args: &Args) -> Result<Config> {
     Ok(config)
 }
 
+pub(crate) const CLIP_IMAGE_MODEL: &str =
+    "Xenova/clip-vit-base-patch32/onnx/vision_model_quantized.onnx";
+
+pub(crate) fn clip_image() -> Result<Config> {
+    use usls::{ResizeFilter, ResizeModeType};
+
+    // The quantized graph was evaluated on CPU. CoreML and TensorRT execution is unverified.
+    Ok(Config::default()
+        .with_name("clip")
+        .with_model_file(CLIP_IMAGE_MODEL)
+        .with_model_ixx(0, 0, 1)
+        .with_model_ixx(0, 1, 3)
+        .with_model_ixx(0, 2, 224)
+        .with_model_ixx(0, 3, 224)
+        .with_resize_mode_type(ResizeModeType::FitExact)
+        .with_resize_filter(ResizeFilter::Box)
+        .with_normalize(true)
+        .with_image_mean([0.481_454_66, 0.457_827_5, 0.408_210_73])
+        .with_image_std([0.268_629_54, 0.261_302_6, 0.275_777_1])
+        .with_model_num_dry_run(0)
+        .with_model_device("cpu:0".parse()?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

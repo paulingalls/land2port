@@ -16,7 +16,7 @@ Land2Port detects subjects such as faces or heads in landscape video and crops t
 - **⚡ Smooth Transitions**: Prevents jarring crop changes with intelligent smoothing
 - **🔧 Flexible Configuration**: Extensive command-line options for customization
 - **🎥 Cut Detection**: Intelligent scene cut detection to optimize processing
-- **🖼️ Text Preservation**: Optional preservation of text elements using PaddleOCR model text detection
+- **🖼️ Text Preservation**: Optional full-frame preservation of text graphics with PaddleOCR and CLIP ViT-B/32
 - **🎯 Specialized Processors**: Multiple video processing strategies:
   - **History Smoothing Processor**: Looks ahead to pan with moving subjects
   - **Simple Smoothing Processor**: Fast processing with basic smoothing for performance
@@ -129,9 +129,9 @@ cargo run --release -- \
 - `--cut-start <FLOAT>`: Cut start threshold (default: `0.8`)
 
 #### Text Processing Options
-- `--keep-text`: Don't crop when primarily text elements in the frame (only when no objects detected)
-- `--prioritize-text`: Check against text threshold regardless of object count
-- `--text-area-threshold <FLOAT>`: Text area threshold for PaddleOCR model text detection - percentage of frame area covered by detected text (default: `0.009`)
+- `--keep-text`: Letterbox confirmed text graphics when the selected subjects are absent
+- `--prioritize-text`: Letterbox when detected text meets the area threshold, regardless of selected subjects. Overrides `--keep-text`.
+- `--text-area-threshold <FLOAT>`: Text area threshold for PaddleOCR model text detection - percentage of frame area covered by detected text (default: `0.008`)
 - `--text-prob-threshold <FLOAT>`: Text probability threshold - minimum confidence for text detections (default: `0.85`)
 
 #### Processing Options
@@ -199,9 +199,17 @@ opens centred, and text graphics can still use the full frame.
 - Skips corrupt packets reported as invalid data during reading or submission to the video decoder. I/O errors stop conversion.
 - Preserves frame presentation times relative to the first frame, including uneven intervals and gaps. When timestamps are missing or go backwards, the converter uses the previous frame duration or the estimated frame rate.
 - Checks source frames for cuts before drawing annotations. At a cut the processor finishes buffered frames using the previous shot’s targets, then starts fresh.
-- Optionally preserves text elements using PaddleOCR model text detection:
-  - `--keep-text`: Only checks for text when no objects are detected
-  - `--prioritize-text`: Always checks for text regardless of object count
+- `--keep-text` checks for text on frames without selected subjects. When
+  PP-OCRv5 mobile text boxes pass the confidence and area thresholds, the
+  CLIP ViT-B/32 image encoder scores the whole source frame. Repeated graphic
+  hits confirm letterboxing. Half a second of look-ahead can preserve a
+  graphic from the cut, even when its text takes a few frames to appear.
+  The shot stays letterboxed until the next cut or confirmed subjects.
+- `--prioritize-text` uses the PaddleOCR thresholds frame by frame, including
+  frames with selected subjects. It takes precedence when both flags are set.
+- Effective `--keep-text` loads the quantized CLIP image encoder at startup.
+  The first run downloads it and subsequent runs use the cache. CLIP runs on
+  CPU and only scores frames that pass the text gate.
 
 #### Tuning cut detection
 
@@ -470,13 +478,14 @@ This project's **source code** is licensed under the MIT License - see the [LICE
 
 ### Model weights & licensing
 
-The MIT license covers this code **only**. The YOLO model weights are downloaded
-at runtime from third-party sources and remain under their own licenses — mostly
+The source code is licensed under MIT. Model weights download at runtime under
+their own upstream licenses. YOLO weights use
 **AGPL-3.0** (Ultralytics-derived face/head models) and **GPL-3.0**
 (YOLOv6 face). These copyleft terms can extend to applications and network
 services built around the weights; commercial use of the Ultralytics-derived
 models without releasing your app under AGPL requires an Ultralytics Enterprise
-License. Full attribution and per-model licenses are in [NOTICE.md](NOTICE.md).
+License. The PP-OCRv5 mobile detector uses Apache-2.0 and the Xenova CLIP
+image encoder uses MIT. See [NOTICE.md](NOTICE.md) for model attribution.
 
 ## Acknowledgments
 

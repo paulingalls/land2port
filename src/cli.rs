@@ -73,15 +73,15 @@ pub struct Args {
     #[argh(switch)]
     pub use_simple_smoothing: bool,
 
-    /// keep text
+    /// letterbox confirmed text graphics in shots without selected subjects using CLIP ViT-B/32
     #[argh(switch)]
     pub keep_text: bool,
 
-    /// prioritize text: check against text threshold regardless of object count
+    /// letterbox when text passes the area threshold, overriding --keep-text
     #[argh(switch)]
     pub prioritize_text: bool,
 
-    /// text threshold: percentage of frame area covered by detected text (default: 0.01)
+    /// text threshold: percentage of frame area covered by detected text (default: 0.008)
     #[argh(option, default = "0.008")]
     pub text_area_threshold: f32,
 

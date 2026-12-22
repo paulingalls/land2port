@@ -2,7 +2,7 @@ use crate::cli::Args;
 use image::{Rgb, RgbImage};
 use usls::{Hbb, Image, Y};
 
-const MAX_OPENING_BYTES: usize = 384 * 1024 * 1024;
+pub(crate) const MAX_OPENING_BYTES: usize = 384 * 1024 * 1024;
 const MIN_BOX_IOU: f32 = 0.88;
 const MAX_MEAN_CHANNEL_CHANGE: u32 = 3;
 const GRID: usize = 12;

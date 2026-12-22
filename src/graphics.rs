@@ -1,0 +1,186 @@
+use crate::cli::Args;
+use crate::config;
+use crate::still_faces::{DetectedFrame, MAX_OPENING_BYTES};
+use anyhow::{Context, Result, ensure};
+use std::collections::VecDeque;
+use usls::{Image, Model, Runtime, Y, models::DINO};
+
+const DIMENSIONS: usize = 512;
+const GRAPHIC_PROMPTS: usize = 8;
+const PROMPTS: &[u8; 18 * DIMENSIONS * 4] = include_bytes!("graphic_prompts.bin");
+
+pub(crate) fn enabled(args: &Args) -> bool {
+    args.keep_text && !args.prioritize_text
+}
+
+pub(crate) struct Graphics(Runtime<DINO>);
+
+impl Graphics {
+    pub(crate) fn new() -> Result<Self> {
+        // DINO is usls's image-only encoder and exposes CLIP's first output as an embedding.
+        config::clip_image()
+            .and_then(|config| DINO::new(config.commit()?))
+            .map(Self)
+            .with_context(|| format!("load CLIP ViT-B/32 ({})", config::CLIP_IMAGE_MODEL))
+    }
+
+    pub(crate) fn probability(&mut self, image: &Image) -> Result<f32> {
+        let output = self.0.encode_images(std::slice::from_ref(image))?;
+        let embedding = &output.embedding.0;
+        ensure!(
+            embedding.len() == DIMENSIONS,
+            "unexpected CLIP embedding size"
+        );
+        let norm = embedding
+            .iter()
+            .map(|value| value * value)
+            .sum::<f32>()
+            .sqrt();
+        ensure!(norm.is_finite() && norm > 0., "invalid CLIP embedding norm");
+        let logits: Vec<_> = PROMPTS
+            .chunks_exact(DIMENSIONS * 4)
+            .map(|prompt| {
+                let dot = prompt
+                    .chunks_exact(4)
+                    .zip(embedding)
+                    .map(|(bytes, image_value)| {
+                        f32::from_le_bytes(bytes.try_into().unwrap()) * (image_value / norm)
+                    })
+                    .sum::<f32>();
+                dot * 100.
+            })
+            .collect();
+        let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let weights: Vec<_> = logits.iter().map(|logit| (logit - max).exp()).collect();
+        Ok(weights[..GRAPHIC_PROMPTS].iter().sum::<f32>() / weights.iter().sum::<f32>())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Evidence {
+    Subject,
+    Graphic,
+    Miss,
+}
+
+pub(crate) struct GraphicFrame {
+    pub frame: DetectedFrame,
+    pub text: Option<Y>,
+    pub is_graphic: bool,
+}
+
+impl GraphicFrame {
+    pub(crate) fn crop_objects(&self, args: &Args) -> Vec<&usls::Hbb> {
+        if self.is_graphic && enabled(args) {
+            Vec::new()
+        } else {
+            self.frame.crop_objects(args)
+        }
+    }
+}
+
+pub(crate) struct GraphicShot {
+    pending: VecDeque<(usize, GraphicFrame)>,
+    pending_bytes: usize,
+    recent: VecDeque<(usize, Evidence)>,
+    index: usize,
+    subject_end: usize,
+    is_graphic: bool,
+    horizon: usize,
+    lookahead: usize,
+}
+
+impl GraphicShot {
+    pub(crate) fn new(rate: f64) -> Self {
+        Self {
+            pending: VecDeque::new(),
+            pending_bytes: 0,
+            recent: VecDeque::new(),
+            index: 0,
+            subject_end: 0,
+            is_graphic: false,
+            horizon: ((rate * 0.25).ceil() as usize).max(2),
+            lookahead: (rate * 0.5).ceil() as usize,
+        }
+    }
+
+    pub(crate) fn push(
+        &mut self,
+        frame: DetectedFrame,
+        text: Option<Y>,
+        text_area_passes: bool,
+        args: &Args,
+        classify: impl FnOnce(&Image) -> Result<f32>,
+    ) -> Result<Vec<GraphicFrame>> {
+        let mut ready = Vec::new();
+        if frame.is_cut {
+            ready = self.finish();
+            self.recent.clear();
+            self.index = 0;
+            self.subject_end = 0;
+            self.is_graphic = false;
+        }
+
+        let evidence = if !frame.crop_objects(args).is_empty() {
+            Evidence::Subject
+        } else if text_area_passes && classify(&frame.image)? >= 0.5 {
+            Evidence::Graphic
+        } else {
+            Evidence::Miss
+        };
+        let index = self.index;
+        self.index += 1;
+        if evidence == Evidence::Subject {
+            self.subject_end = index + 1;
+        }
+        if self.recent.len() == self.horizon {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((index, evidence));
+
+        let sought = if self.is_graphic {
+            Evidence::Subject
+        } else {
+            Evidence::Graphic
+        };
+        let mut supporting = self
+            .recent
+            .iter()
+            .filter(|(_, evidence)| *evidence == sought);
+        if let Some(&(first, _)) = supporting.next() {
+            if 1 + supporting.count() >= self.horizon.div_ceil(2).max(2) {
+                self.is_graphic = !self.is_graphic;
+                let start = if self.is_graphic && self.index <= self.lookahead {
+                    self.subject_end
+                } else {
+                    first
+                };
+                for (_, frame) in self.pending.iter_mut().filter(|(index, _)| *index >= start) {
+                    frame.is_graphic = self.is_graphic;
+                }
+                self.recent.clear();
+            }
+        }
+
+        self.pending_bytes += frame.image.image.as_raw().len();
+        self.pending.push_back((
+            index,
+            GraphicFrame {
+                frame,
+                text,
+                is_graphic: self.is_graphic,
+            },
+        ));
+        while self.pending.len() > self.lookahead || self.pending_bytes > MAX_OPENING_BYTES {
+            let (_, frame) = self.pending.pop_front().unwrap();
+            self.pending_bytes -= frame.frame.image.image.as_raw().len();
+            ready.push(frame);
+        }
+        Ok(ready)
+    }
+
+    pub(crate) fn finish(&mut self) -> Vec<GraphicFrame> {
+        self.pending_bytes = 0;
+        self.pending.drain(..).map(|(_, frame)| frame).collect()
+    }
+}

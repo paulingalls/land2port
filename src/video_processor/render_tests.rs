@@ -44,7 +44,8 @@ fn render_cuts(
     }
     processor.finalize_processing(&args, &mut sink).unwrap();
     sink.finalize().unwrap();
-    let output = std::process::Command::new("ffmpeg")
+    let output = std::process::Command::new("nice")
+        .args(["-n", "15", "ffmpeg"])
         .args(["-v", "error", "-i"])
         .arg(&path)
         .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
@@ -134,6 +135,13 @@ impl Picture<'_> {
         row.iter().any(|&luma| luma > 235)
     }
 
+    pub(super) fn graphic_identity(&self, source_width: u32) -> usize {
+        (0..8).map(|bit| {
+            let y = self.width * 2 / 9 + (bit * 4 + 2) * self.width / source_width as usize;
+            usize::from(self.row(y)[self.width / 2] > 128) << bit
+        }).sum()
+    }
+
     pub(super) fn identity(&self) -> usize {
         (0..8)
             .map(|bit| {
@@ -145,12 +153,25 @@ impl Picture<'_> {
 }
 
 pub(super) fn render_frames<T>(
+    processor: impl VideoProcessor,
+    source: (u32, u32),
+    rate: usize,
+    window: usize,
+    flags: &[&str],
+    frames: &[Input],
+    measure: impl FnMut(Picture<'_>) -> T,
+) -> Vec<T> {
+    render_sequence(processor, source, rate, window, flags, frames, |frames, _| frames, measure)
+}
+
+pub(super) fn render_sequence<T>(
     mut processor: impl VideoProcessor,
     source: (u32, u32),
     rate: usize,
     window: usize,
     flags: &[&str],
     frames: &[Input],
+    stage: impl FnOnce(Vec<GraphicFrame>, &Args) -> Vec<GraphicFrame>,
     mut measure: impl FnMut(Picture<'_>) -> T,
 ) -> Vec<T> {
     let (width, height) = source;
@@ -168,7 +189,7 @@ pub(super) fn render_frames<T>(
         frame_rate: rate as f64,
     };
     let mut target = ShotTarget::default();
-    for (index, frame) in frames.iter().enumerate() {
+    let input = frames.iter().enumerate().map(|(index, frame)| {
         let image = usls::Image::from(RgbImage::from_fn(width, height, |x, y| {
             let value = if y < 32 {
                 if index & (1 << (y / 4)) == 0 { 16 } else { 240 }
@@ -193,14 +214,26 @@ pub(super) fn render_frames<T>(
             .into_iter()
             .map(|(x, size)| usls::Hbb::from_xywh(x - size / 2., height as f32 / 2., size, size))
             .collect();
-        let objects: Vec<_> = objects.iter().collect();
+        GraphicFrame {
+            frame: DetectedFrame { image, detection: usls::Y::default(), objects, is_cut: frame.cut },
+            text: None,
+            is_graphic: frame.graphic,
+        }
+    }).collect();
+    for ready in stage(input, &args) {
+        let frame = &ready.frame;
+        let objects = if graphics::enabled(&args) {
+            ready.crop_objects(&args)
+        } else {
+            frame.objects.iter().collect()
+        };
         render_frame(
             &mut processor,
             &mut target,
-            &image,
+            &frame.image,
             &objects,
-            frame.graphic,
-            frame.cut,
+            ready.is_graphic,
+            frame.is_cut,
             &args,
             &mut sink,
             timing,
@@ -209,7 +242,8 @@ pub(super) fn render_frames<T>(
     }
     processor.finalize_processing(&args, &mut sink).unwrap();
     sink.finalize().unwrap();
-    let output = std::process::Command::new("ffmpeg")
+    let output = std::process::Command::new("nice")
+        .args(["-n", "15", "ffmpeg"])
         .args(["-v", "error", "-i"])
         .arg(&path)
         .args([

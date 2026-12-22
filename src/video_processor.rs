@@ -2,6 +2,7 @@ use crate::caption_layout::CaptionLayout;
 use crate::cli::Args;
 use crate::config;
 use crate::crop;
+use crate::graphics::{self, GraphicFrame, GraphicShot, Graphics};
 use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
 use crate::metrics;
@@ -120,6 +121,8 @@ pub trait VideoProcessor {
             .with_model_device(args.device.parse()?);
         let mut text_model = DB::new(ocr_config.commit()?)?;
 
+        let classifier = graphics::enabled(args).then(Graphics::new).transpose()?;
+
         let source = VideoSource::open(&args.source, model.batch() as _)?;
         // The smoothing window still uses a representative frame rate.
         let frame_rate = f64::from(source.rate).clamp(1., 240.);
@@ -130,6 +133,7 @@ pub trait VideoProcessor {
         };
 
         let timing = SmoothingTiming { window: smooth_duration_frames, frame_rate };
+        let mut graphics = classifier.map(|classifier| (GraphicShot::new(frame_rate), classifier));
         let mut still_faces = StillFaces::new(frame_rate);
         let mut cut_detector = CutDetector::new(args.cut_similarity, args.cut_start);
         let mut target = ShotTarget::default();
@@ -155,9 +159,11 @@ pub trait VideoProcessor {
                 .show_name(false),
         );
 
-        let mut render = |frame: DetectedFrame, viewer: &mut VideoSink| -> Result<()> {
+        let mut render = |ready: GraphicFrame, viewer: &mut VideoSink| -> Result<()> {
+            let frame = &ready.frame;
             let image = &frame.image;
-            let objects = frame.crop_objects(args);
+            let objects = ready.crop_objects(args);
+            let is_graphic = ready.is_graphic;
             let is_cut = frame.is_cut;
             // Only the annotated (non-headless) path needs an owned image;
             // headless borrows the source frame to skip a full clone.
@@ -167,18 +173,31 @@ pub trait VideoProcessor {
                 Cow::Borrowed(image)
             };
 
-            let (is_graphic, text) = if (objects.is_empty() && args.keep_text)
-                || args.prioritize_text
-            {
-                observe_text(&mut text_model, image, args)?
-            } else {
-                (false, None)
-            };
-            if let Some(text) = text.filter(|_| !args.headless) {
-                img = Cow::Owned(textannotator.annotate(&img, &text)?);
+            if let Some(text) = ready.text.as_ref().filter(|_| !args.headless) {
+                img = Cow::Owned(textannotator.annotate(&img, text)?);
             }
 
             render_frame(self, &mut target, &img, &objects, is_graphic, is_cut, args, viewer, timing)
+        };
+
+        let mut deliver = |frame: DetectedFrame, viewer: &mut VideoSink| -> Result<()> {
+            let (text_area_passes, text) = if args.prioritize_text
+                || (graphics.is_some() && frame.crop_objects(args).is_empty())
+            {
+                observe_text(&mut text_model, &frame.image, args)?
+            } else {
+                (false, None)
+            };
+            if let Some((shot, classifier)) = &mut graphics {
+                for ready in shot.push(frame, text, text_area_passes, args, |image| {
+                    metrics::time("graphics", || classifier.probability(image))
+                })? {
+                    render(ready, viewer)?;
+                }
+            } else {
+                render(GraphicFrame { frame, text, is_graphic: text_area_passes }, viewer)?;
+            }
+            Ok(())
         };
 
         let mut origin = None;
@@ -205,15 +224,20 @@ pub trait VideoProcessor {
                 let frame = DetectedFrame::new(image, detection, is_cut, args);
                 if args.object == "face" {
                     for ready in still_faces.push(frame, args) {
-                        render(ready, &mut viewer)?;
+                        deliver(ready, &mut viewer)?;
                     }
                 } else {
-                    render(frame, &mut viewer)?;
+                    deliver(frame, &mut viewer)?;
                 }
             }
         }
         for ready in still_faces.finish() {
-            render(ready, &mut viewer)?;
+            deliver(ready, &mut viewer)?;
+        }
+        if let Some((shot, _)) = &mut graphics {
+            for ready in shot.finish() {
+                render(ready, &mut viewer)?;
+            }
         }
         self.finalize_processing(args, &mut viewer)?;
 
@@ -304,6 +328,9 @@ mod tests {
 
 #[cfg(test)]
 mod render_tests;
+
+#[cfg(test)]
+mod graphic_tests;
 
 #[cfg(test)]
 mod framing_tests;

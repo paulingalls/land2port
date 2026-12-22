@@ -5,6 +5,69 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+def check_text_layout(directory, binary):
+    def fixture(name, pattern, labels):
+        path = directory / f"{name}.mp4"
+        filters = ",".join(
+            f"drawtext=font=Arial:text={label}:fontsize=60:fontcolor=white:x={x}:y={y}"
+            for label, x, y in labels
+        )
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", pattern,
+            "-vf", filters, "-t", "1", "-c:v", "libx264", "-crf", "0",
+            "-pix_fmt", "yuv420p", str(path),
+        ], check=True)
+        return path
+
+    def convert(source, name, *flags, success=True):
+        output = directory / f"{name}.mp4"
+        result = subprocess.run([
+            binary, "--headless", "--device", "cpu:0", "--source", str(source),
+            "--output-filepath", str(output), *flags,
+        ], cwd=directory, capture_output=True, text=True, timeout=120)
+        if not success:
+            assert result.returncode and "CLIP ViT-B/32" in result.stderr, result.stderr
+            return
+        assert result.returncode == 0, result.stdout + result.stderr
+        return subprocess.check_output([
+            "ffmpeg", "-v", "error", "-i", str(output), "-fps_mode", "passthrough",
+            "-pix_fmt", "gray", "-f", "rawvideo", "-threads", "1", "-",
+        ])
+
+    # Lossy encoding changes the CLIP score of this gradient.
+    scene = fixture(
+        "scene", "gradients=s=960x540:c0=0x305080:c1=0xe0b090:n=2:seed=3:speed=0.00001:rate=6",
+        [("exit", 780, 450)],
+    )
+    slate = fixture(
+        "slate", "color=c=0x303030:s=960x540:r=6",
+        [("LOCAL NEWS REPORT", 35, 75), ("2026", 40, 310), ("150", 820, 310)],
+    )
+    cropped = convert(scene, "scene-off")
+    assert convert(scene, "scene-keep", "--keep-text") == cropped, "exit sign changed the scene crop"
+    prioritized = convert(scene, "scene-priority", "--prioritize-text")
+    assert prioritized != cropped, "the scene fixture must pass the OCR area gate"
+
+    picture = convert(slate, "slate-keep", "--keep-text")
+    width, height = 540, 960
+    size = width * height
+    assert len(picture) == 6 * size
+    for index in range(6):
+        start = index * size
+        assert max(picture[start + 80 * width:start + 81 * width]) < 8
+        row = start + 260 * width
+        assert picture[row + 2] > 25 and picture[row + width - 3] > 25, index
+
+    invalid_model = directory / "Xenova/clip-vit-base-patch32/onnx/vision_model_quantized.onnx"
+    invalid_model.parent.mkdir(parents=True)
+    invalid_model.write_bytes(b"invalid ONNX")
+    convert(scene, "missing-encoder", "--keep-text", success=False)
+    assert convert(scene, "off-beside-encoder") == cropped
+    assert convert(scene, "priority-beside-encoder", "--prioritize-text") == prioritized
+    assert convert(scene, "both-beside-encoder", "--keep-text", "--prioritize-text") == prioritized
+    print("Verified text layouts and model startup through the CLI")
+
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     source = root / "landscape.mp4"
@@ -50,24 +113,29 @@ with tempfile.TemporaryDirectory() as directory:
         return [round(time - times[0], 6) for time in times]
 
     expected = timeline(source)
-    for name, options in [("history", []), ("simple", ["--use-simple-smoothing"]),
-                          ("none", ["--smooth-duration", "0"])]:
-        output = root / f"{name}.mp4"
-        subprocess.run([
-            "cargo", "run", "--locked", "--release", "--", "--headless",
-            "--device", "cpu:0", "--source", str(source), "--output-filepath",
-            str(output), *options,
-        ], check=True)
-        actual = timeline(output)
-        if actual != expected:
-            raise SystemExit(f"{name} timing mismatch. Expected {expected}, got {actual}")
-        duration = float(subprocess.check_output([
-            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-            "stream=duration", "-of", "csv=p=0", str(output),
-        ]))
-        if abs(duration - expected[-1]) > 0.000002:
-            raise SystemExit(f"{name} ends at {duration}, expected {expected[-1]}")
-        print(f"Verified {name} preserves all 30 presentation times and final duration")
+    smoothers = [
+        ("history", []), ("simple", ["--use-simple-smoothing"]),
+        ("none", ["--smooth-duration", "0"]),
+    ]
+    for text_mode, flags in [("plain", []), ("keep-text", ["--keep-text"])]:
+        for smoother, options in smoothers:
+            name = f"{smoother}-{text_mode}"
+            output = root / f"{name}.mp4"
+            subprocess.run([
+                "cargo", "run", "--locked", "--release", "--", "--headless",
+                "--device", "cpu:0", "--source", str(source), "--output-filepath",
+                str(output), *flags, *options,
+            ], check=True)
+            actual = timeline(output)
+            if actual != expected:
+                raise SystemExit(f"{name} timing mismatch. Expected {expected}, got {actual}")
+            duration = float(subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                "stream=duration", "-of", "csv=p=0", str(output),
+            ]))
+            if abs(duration - expected[-1]) > 0.000002:
+                raise SystemExit(f"{name} ends at {duration}, expected {expected[-1]}")
+            print(f"Verified {name} preserves all 30 presentation times and final duration")
 
     # MJPEG frames are independent. Damage one payload without disturbing
     # the AVI index so the next frame can still be read at its original time.
@@ -94,3 +162,5 @@ with tempfile.TemporaryDirectory() as directory:
     if actual != expected:
         raise SystemExit(f"Corrupt packet recovery expected {expected}, got {actual}")
     print("Verified nine playable frames and the gap left by a corrupt packet")
+
+    check_text_layout(root, Path("target/release/land2port").resolve())
