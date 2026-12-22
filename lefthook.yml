@@ -3,15 +3,19 @@ source_dir: .githooks
 pre-commit:
   piped: true
   commands:
-    secrets:
+    version:
+      # Run first so later checks see the synchronized index.
       priority: 1
+      run: sh .githooks/sync-version.sh
+    secrets:
+      priority: 2
       run: sh -c '. .githooks/hook-lib.sh; secrets_scan_index'
     lint:
-      priority: 2
+      priority: 3
       run: sh .githooks/check.sh lint
     tests:
       # Keep this under a minute: it runs on every commit.
-      priority: 3
+      priority: 4
       run: sh .githooks/check.sh test
 pre-merge-commit:
   commands:
