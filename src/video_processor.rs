@@ -93,6 +93,22 @@ fn render_frame(
     Ok(())
 }
 
+fn observe_text(model: &mut usls::Runtime<DB>, image: &usls::Image, args: &Args) -> Result<(bool, Option<usls::Y>)> {
+    let mut detections = metrics::time("ocr", || model.forward(std::slice::from_ref(image)))?;
+    let text = detections.remove(0);
+    if text.hbbs.is_empty() {
+        return Ok((false, None));
+    }
+    let text_area_passes = video_processor_utils::is_graphic_area_above_threshold(
+        text.hbbs.iter(),
+        image.width() as f32,
+        image.height() as f32,
+        args.text_area_threshold,
+        args.text_prob_threshold,
+    );
+    Ok((text_area_passes, Some(text)))
+}
+
 pub trait VideoProcessor {
     fn process_video(&mut self, args: &Args, processed_video: &str) -> Result<ProcessedVideo> {
         let config = config::build_config(args)?;
@@ -151,26 +167,16 @@ pub trait VideoProcessor {
                 Cow::Borrowed(image)
             };
 
-            let is_graphic = if (objects.is_empty() && args.keep_text) || args.prioritize_text {
-                let ys = metrics::time("ocr", || text_model.forward(std::slice::from_ref(image)))?;
-
-                if !ys[0].hbbs.is_empty() {
-                    if !args.headless {
-                        img = Cow::Owned(textannotator.annotate(&img, &ys[0])?);
-                    }
-                    video_processor_utils::is_graphic_area_above_threshold(
-                        ys[0].hbbs.iter(),
-                        image.width() as f32,
-                        image.height() as f32,
-                        args.text_area_threshold,
-                        args.text_prob_threshold,
-                    )
-                } else {
-                    false
-                }
+            let (is_graphic, text) = if (objects.is_empty() && args.keep_text)
+                || args.prioritize_text
+            {
+                observe_text(&mut text_model, image, args)?
             } else {
-                false
+                (false, None)
             };
+            if let Some(text) = text.filter(|_| !args.headless) {
+                img = Cow::Owned(textannotator.annotate(&img, &text)?);
+            }
 
             render_frame(self, &mut target, &img, &objects, is_graphic, is_cut, args, viewer, timing)
         };
