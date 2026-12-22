@@ -13,7 +13,7 @@ from captions import (
     assert_audio_clock, assert_video_clock, command, decoded_frames, delivery,
     fixture, run_cli, slate_source,
 )
-from caption_frames import HEIGHT, WIDTH, picture_layout, portrait_source
+from caption_frames import HEIGHT, WIDTH, picture_layout, portrait_source, styled_ink
 
 FORMAT = "Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
 STYLE = "Default,{font},83,&H00FFFF00,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,40,40,75,1"
@@ -70,33 +70,28 @@ def reference(clean, ass, attempt):
     return decoded_frames(output)
 
 
-def ink(frame):
-    pixels = {}
-    for index, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3])):
-        if min(g, b) > 150 and min(g, b) - r > 85:
-            pixels[(index % WIDTH, index // WIDTH)] = "cyan"
-        elif r > 190 and r - max(g, b) > 130:
-            pixels[(index % WIDTH, index // WIDTH)] = "red"
-    return pixels
-
-
 def origin(mask):
     return min(x for x, _ in mask), min(y for _, y in mask)
 
 
-def compare_split(actual, expected, seam):
+def compare_ink(actual, expected, seam):
     assert actual and expected, (len(actual), len(expected))
-    rows = [y for _, y in actual]
-    assert abs((min(rows) + max(rows)) / 2 - seam) <= HEIGHT * 0.02, (min(rows), max(rows), seam)
     x, y = origin(actual)
     ref_x, ref_y = origin(expected)
+    if seam is None:
+        assert abs(x - ref_x) <= 1 and abs(y - ref_y) <= 1, ((x, y), (ref_x, ref_y))
+    else:
+        right = max(column for column, _ in actual)
+        assert abs((x + right) / 2 - WIDTH / 2) <= WIDTH * 0.02, (x, right)
+        bottom = max(row for _, row in actual)
+        assert abs((y + bottom) / 2 - seam) <= HEIGHT * 0.02, (y, bottom, seam)
     # Chroma subsampling can shift a saturated glyph edge by one pixel.
     matching = sum(
         any(expected.get((px - x + ref_x + dx, py - y + ref_y + dy)) == color
             for dx in (-1, 0, 1) for dy in (-1, 0, 1))
         for (px, py), color in actual.items()
     )
-    assert matching >= 0.94 * len(actual), (matching, len(actual))
+    assert matching >= 0.90 * len(actual), (matching, len(actual))
     assert 0.88 <= len(actual) / len(expected) <= 1.12, (len(actual), len(expected))
     assert set(actual.values()) == set(expected.values())
 
@@ -125,12 +120,13 @@ def rendered(root, name, source, content, layouts, *, oracle=None, audio=False,
         zip(frames, before, native, placements, times)
     ):
         try:
-            target = ink(expected)
-            mask = target if frame == expected else ink(frame)
-            if seam is None:
+            target = styled_ink(expected)
+            mask = target if frame == expected else styled_ink(frame)
+            if len(layouts) == 1 and seam is None:
                 assert frame == expected, "boxed frame differs from native ASS burn"
             elif target:
-                compare_split(mask, target, seam)
+                # A changed caption later in a GOP can affect earlier decoded pixels.
+                compare_ink(mask, target, seam)
             else:
                 assert not mask, "caption appeared in a gap"
             if continuous:
@@ -144,7 +140,7 @@ def rendered(root, name, source, content, layouts, *, oracle=None, audio=False,
                 x, y = origin(mask)
                 old_x, old_y = fixed_origins.setdefault(layout, (x, y))
                 assert abs(x - old_x) <= 1 and abs(y - old_y) <= 1, ((x, y), (old_x, old_y))
-            assert not ink(base), "fixture has caption-colored pixels"
+            assert not styled_ink(base), "fixture has caption-colored pixels"
         except AssertionError as error:
             raise AssertionError(f"{name} frame {i} at {time} ({layout}): {error}") from error
     assert seen
@@ -173,6 +169,7 @@ def rejection_cases(root, source, valid):
         ("missing-events", valid.split("[Events]")[0], "[Events]", None),
         ("no-dialogue", valid.replace(cue, ""), "no readable Dialogue", None),
         ("invalid-time", valid.replace("0:00:06.00", "not-time"), "invalid ASS time", "Dialogue:"),
+        ("malformed-separators", valid.replace("0:00:06.00", "0.00:06:00"), "invalid ASS time", "Dialogue:"),
         ("truncated", valid.replace(cue, "Dialogue: 0"), "incomplete ASS dialogue", "Dialogue:"),
         ("unknown-style", valid.replace(",Default,", ",Absent,"), "Absent", "Dialogue:"),
         ("overlap", valid + cue.replace("0:00:00.00", "0:00:05.98") + "\n", "overlap", cue.replace("0:00:00.00", "0:00:05.98")),

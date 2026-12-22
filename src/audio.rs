@@ -162,7 +162,9 @@ pub fn burn_captions(
     style: Option<CaptionStyle>,
 ) -> Result<()> {
     let mut filter_str = format!("subtitles={captions_path}");
-    filter_str.push_str(&force_style(style.unwrap_or_default()));
+    if let Some(style) = style {
+        filter_str.push_str(&force_style(style));
+    }
 
     println!("filter_str: {}", filter_str);
 
