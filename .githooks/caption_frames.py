@@ -1,8 +1,58 @@
-"""Measure layout and caption foreground independently in decoded RGB frames."""
+"""Draw synthetic source frames and measure layouts and captions in decoded RGB."""
 
 from collections import Counter
 
 WIDTH, HEIGHT = 360, 640
+
+
+def face_pixel(x, y, faces, checker):
+    if checker:
+        color = (20, 60, 30) if (x // 40 + y // 40) % 2 else (150, 170, 90)
+    else:
+        ramp = (y - 145) // 14
+        color = (96 + ramp, 110 + ramp, 120 + ramp)
+    for center_x, radius in faces:
+        horizontal = (x - center_x) / radius
+        vertical = (y - 145) / radius
+        if abs(horizontal) < 1.5 and 1.05 + 0.25 * horizontal**2 < vertical < 3:
+            color = (40, 50, 90)
+        if abs(horizontal) < 0.38 and 0.8 < vertical < 1.4:
+            color = (190, 140, 115)
+        head = (horizontal / 0.78)**2 + (vertical / 1.05)**2
+        hair = (horizontal / 0.9)**2 + ((vertical + 0.15) / 1.12)**2
+        if hair < 1 and vertical < 0.1:
+            color = (45, 30, 22)
+        if head < 1 and vertical > -0.62 + 0.25 * horizontal**2:
+            shade = 1 - 0.35 * max(0, horizontal * 0.7 + vertical * 0.3) - 0.15 * head
+            color = tuple(int(channel * shade) for channel in (224, 172, 142))
+            for eye_center in (-0.32, 0.32):
+                eye_x = horizontal - eye_center
+                eye_y = vertical + 0.12
+                if (eye_x / 0.17)**2 + (eye_y / 0.085)**2 < 1:
+                    color = (240, 238, 235)
+                if (eye_x / 0.075)**2 + (eye_y / 0.08)**2 < 1:
+                    color = (35, 25, 20)
+                if abs(eye_x) < 0.2 and abs(vertical + 0.32 - 0.25 * eye_x**2) < 0.035:
+                    color = (50, 34, 26)
+            if 0 < horizontal < 0.11 * (vertical + 0.15) / 0.5 + 0.02 and -0.05 < vertical < 0.32:
+                color = tuple(int(channel * 0.86) for channel in color)
+            if (horizontal / 0.13)**2 + ((vertical - 0.33) / 0.05)**2 < 1:
+                color = (165, 110, 92)
+            if (horizontal / 0.27)**2 + ((vertical - 0.58) / 0.075)**2 < 1:
+                color = (176, 72, 72)
+            if abs(horizontal) < 0.25 and abs(vertical - 0.58) < 0.012:
+                color = (95, 35, 38)
+    return color
+
+
+def portrait_source(directory, name, faces, *, checker=False):
+    image = directory / f"{name}.ppm"
+    rgb = bytearray()
+    for y in range(360):
+        for x in range(640):
+            rgb.extend(face_pixel(x, y, faces, checker))
+    image.write_bytes(b"P6\n640 360\n255\n" + rgb)
+    return image
 
 
 def row_colors(frame, y):

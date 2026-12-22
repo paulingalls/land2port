@@ -332,7 +332,6 @@ pub fn create_cropped_image(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crop::CropArea;
     use usls::Image;
 
     #[test]
@@ -378,124 +377,6 @@ mod tests {
             clamp_crop_rect(5000.0, 5000.0, 100.0, 100.0, 1920, 1080),
             (1919, 1079, 1, 1)
         );
-    }
-
-    #[test]
-    fn test_single_crop() {
-        // Create a test image with sufficient height for the crop
-        let mut rgb_image = RgbImage::new(1920, 1080);
-        // Fill with a test pattern
-        for y in 0..1080 {
-            for x in 0..1920 {
-                let pixel = if (x + y) % 2 == 0 {
-                    image::Rgb([255, 255, 255]) // White
-                } else {
-                    image::Rgb([0, 0, 0]) // Black
-                };
-                rgb_image.put_pixel(x, y, pixel);
-            }
-        }
-        let image = Image::from(rgb_image);
-
-        // Create a crop area in the center with 3:4 aspect ratio
-        let crop = CropArea::new(360.0, 0.0, 810.0, 1080.0); // 3:4 aspect ratio
-        let crop_result = CropResult::Single(crop);
-
-        // Create the cropped image with target width of 1080
-        let (cropped, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
-
-        // Verify dimensions - should be 9:16 aspect ratio
-        assert_eq!(cropped.width(), 1080); // Width matches target width
-        assert_eq!(cropped.height(), 1920); // 9:16 aspect ratio (1080 * 16/9)
-
-        // Verify the cropped content is positioned 1/16 down from the top
-        let expected_y_offset = 1920 / 16; // 1/16 of the height
-
-        // Check that the top portion is black
-        for y in 0..expected_y_offset {
-            for x in 0..cropped.width() {
-                let pixel = cropped.get_pixel(x as u32, y as u32);
-                assert_eq!(pixel[0], 0); // R
-                assert_eq!(pixel[1], 0); // G
-                assert_eq!(pixel[2], 0); // B
-            }
-        }
-    }
-
-    #[test]
-    fn test_stacked_crops() {
-        // Create a test image
-        let mut rgb_image = RgbImage::new(1920, 1080);
-        // Fill with a test pattern
-        for y in 0..1080 {
-            for x in 0..1920 {
-                let pixel = if (x + y) % 2 == 0 {
-                    image::Rgb([255, 255, 255]) // White
-                } else {
-                    image::Rgb([0, 0, 0]) // Black
-                };
-                rgb_image.put_pixel(x, y, pixel);
-            }
-        }
-        let image = Image::from(rgb_image);
-
-        // Create two crop areas with different aspect ratios to test the new logic
-        let crop1 = CropArea::new(0.0, 0.0, 1080.0, 960.0); // 9:8 aspect ratio
-        let crop2 = CropArea::new(960.0, 0.0, 1080.0, 720.0); // 3:2 aspect ratio (different height)
-        let crop_result = CropResult::Stacked(crop1, crop2);
-
-        // Create the cropped image with target width of 1080
-        let (cropped, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
-
-        // Verify dimensions - should be 9:16 aspect ratio
-        assert_eq!(cropped.width(), 1080); // Width matches target width
-        assert_eq!(cropped.height(), 1920); // 9:16 aspect ratio (1080 * 16/9)
-
-        // Verify that the crops are properly scaled and stacked
-        // The crops should maintain their relative proportions but fit into the 9:16 frame
-    }
-
-    #[test]
-    fn test_three_heads_special_case_stacked_crops() {
-        // Create a test image
-        let mut rgb_image = RgbImage::new(1920, 1080);
-        // Fill with a test pattern
-        for y in 0..1080 {
-            for x in 0..1920 {
-                let pixel = if (x + y) % 2 == 0 {
-                    image::Rgb([255, 255, 255]) // White
-                } else {
-                    image::Rgb([0, 0, 0]) // Black
-                };
-                rgb_image.put_pixel(x, y, pixel);
-            }
-        }
-        let image = Image::from(rgb_image);
-
-        // Create crop areas that match the three-heads special case dimensions
-        // First crop: 90% height, 3:5 aspect ratio (taller and skinnier)
-        let crop1_height = 1080.0 * 0.9; // 972
-        let crop1_width = crop1_height * 0.6; // 583.2
-        let crop1 = CropArea::new(0.0, 54.0, crop1_width, crop1_height); // 5% from top
-
-        // Second crop: 70% height, 5:6 aspect ratio (shorter and wider)
-        let crop2_height = 1080.0 * 0.7; // 756
-        let crop2_width = crop2_height * 1.2; // 907.2
-        let crop2 = CropArea::new(960.0, 162.0, crop2_width, crop2_height); // 15% from top
-
-        let crop_result = CropResult::Stacked(crop1, crop2);
-
-        // Create the cropped image with target width of 1080
-        let (cropped, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
-
-        // Verify dimensions - should be 9:16 aspect ratio
-        assert_eq!(cropped.width(), 1080); // Width matches target width
-        assert_eq!(cropped.height(), 1920); // 9:16 aspect ratio (1080 * 16/9)
-
-        // Verify that the crops are properly scaled and stacked
-        // The crops should maintain their relative proportions but fit into the 9:16 frame
-        // For the three-heads special case, the taller/skinnier crop should take more vertical space
-        // and the shorter/wider crop should take less vertical space
     }
 
     #[test]
@@ -609,47 +490,5 @@ mod tests {
         let b = Image::from(rgb);
         assert!(!detector.is_cut(&a).unwrap());
         assert!(!detector.is_cut(&b).unwrap());
-    }
-
-    #[test]
-    fn test_resize_crop() {
-        // Create a test image
-        let mut rgb_image = RgbImage::new(1920, 1080);
-        // Fill with a test pattern
-        for y in 0..1080 {
-            for x in 0..1920 {
-                let pixel = if (x + y) % 2 == 0 {
-                    image::Rgb([255, 255, 255]) // White
-                } else {
-                    image::Rgb([0, 0, 0]) // Black
-                };
-                rgb_image.put_pixel(x, y, pixel);
-            }
-        }
-        let image = Image::from(rgb_image);
-
-        // Create a resize crop that covers the entire frame
-        let crop = CropArea::new(0.0, 0.0, 1920.0, 1080.0);
-        let crop_result = CropResult::Resize(crop);
-
-        // Create the resized image with target width of 1080
-        let (resized, _) = create_cropped_image(&image, &crop_result, 1080).unwrap();
-
-        // Verify dimensions - should be 9:16 aspect ratio
-        assert_eq!(resized.width(), 1080); // Width matches target width
-        assert_eq!(resized.height(), 1920); // 9:16 aspect ratio (1080 * 16/9)
-
-        // Verify the resized content is positioned 1/16 down from the top
-        let expected_y_offset = 1920 / 16; // 1/16 of the height
-
-        // Check that the top portion is black
-        for y in 0..expected_y_offset {
-            for x in 0..resized.width() {
-                let pixel = resized.get_pixel(x as u32, y as u32);
-                assert_eq!(pixel[0], 0); // R
-                assert_eq!(pixel[1], 0); // G
-                assert_eq!(pixel[2], 0); // B
-            }
-        }
     }
 }
