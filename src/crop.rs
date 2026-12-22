@@ -1,6 +1,8 @@
 use anyhow::Result;
 use usls::Hbb;
 
+mod stacked_panes;
+
 /// Represents a crop area in the image
 #[derive(Debug, Clone, PartialEq)]
 pub struct CropArea {
@@ -572,7 +574,6 @@ pub fn calculate_crop_from_largest_head(
     frame_height: f32,
     heads: &[&Hbb],
 ) -> CropResult {
-    // Find the largest head by area
     let largest_head = heads
         .iter()
         .max_by(|a, b| a.area().partial_cmp(&b.area()).unwrap())
@@ -586,14 +587,6 @@ pub fn calculate_crop_from_largest_head(
     ))
 }
 
-/// Calculates the optimal crop area based on detected heads
-///
-/// # Arguments
-/// * `use_stack_crop` - Whether the function can return a stacked crop result
-/// * `is_graphic` - Whether this is for graphic mode (affects no heads case)
-/// * `frame_width` - Width of the input frame
-/// * `frame_height` - Height of the input frame
-/// * `heads` - Vector of head detections that have already been filtered by confidence threshold
 pub fn calculate_crop(
     use_stack_crop: bool,
     is_graphic: bool,
@@ -602,11 +595,7 @@ pub fn calculate_crop(
     heads: &[&Hbb],
 ) -> Result<CropResult> {
     let candidate = match heads.len() {
-        0 => calculate_no_heads_crop(
-            frame_width,
-            frame_height,
-            is_graphic,
-        ),
+        0 => calculate_no_heads_crop(frame_width, frame_height, is_graphic),
         1 => calculate_single_head_crop(
             frame_width,
             frame_height,
@@ -632,6 +621,11 @@ pub fn calculate_crop(
             heads,
         ),
     };
+    if let CropResult::Stacked(top, bottom) = &candidate
+        && stacked_panes::repeat_faces(top, bottom, heads)
+    {
+        return Ok(calculate_crop_from_largest_head(frame_width, frame_height, heads));
+    }
     Ok(candidate)
 }
 
@@ -768,6 +762,8 @@ pub fn select_closest_crop<'a>(
     }
 }
 
+#[cfg(test)]
+mod duplicate_pane_tests;
 #[cfg(test)]
 mod four_head_tests;
 
