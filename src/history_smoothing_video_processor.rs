@@ -28,6 +28,15 @@ struct Pan {
 }
 
 impl Pan {
+    fn new(camera: &CropArea, target: &CropArea, intervals: usize) -> Self {
+        Self {
+            start: camera.x,
+            target: target.clone(),
+            intervals,
+            elapsed: 0,
+        }
+    }
+
     fn x_at(&self, interval: usize) -> f32 {
         let fraction = interval.min(self.intervals) as f32 / self.intervals as f32;
         self.start + fraction * (self.target.x - self.start)
@@ -86,21 +95,11 @@ impl HistorySmoothingVideoProcessor {
             .into_iter()
             .rev()
             .filter(|(_, target)| (target.x - camera.x).signum() == (last.x - camera.x).signum())
-            .map(|(interval, target)| Pan {
-                start: camera.x,
-                target: target.clone(),
-                intervals: interval.max(minimum),
-                elapsed: 0,
-            })
+            .map(|(interval, target)| Pan::new(camera, target, interval.max(minimum)))
             .find(|pan| pan.contains(single_run().take(pan.intervals)))
             .or_else(|| {
                 // A subject can return outside the crop. Use the available time to get there.
-                Some(Pan {
-                    start: camera.x,
-                    target: last.clone(),
-                    intervals: last_interval.max(single_run().count()).max(minimum),
-                    elapsed: 0,
-                })
+                Some(Pan::new(camera, last, last_interval.max(single_run().count()).max(minimum)))
             })
     }
 
@@ -119,12 +118,9 @@ impl HistorySmoothingVideoProcessor {
         if let Some((start, centre)) = departure {
             if self.departure_start != Some(start) {
                 self.pan = match &self.camera {
-                    Some(CropResult::Single(camera)) => Some(Pan {
-                        start: camera.x,
-                        target: centre.clone(),
-                        intervals: timing.frame_rate.ceil() as usize,
-                        elapsed: 0,
-                    }),
+                    Some(CropResult::Single(camera)) => Some(Pan::new(
+                        camera, centre, (timing.frame_rate * DEPARTURE_PAN_SECONDS).ceil() as usize,
+                    )),
                     _ => None,
                 };
                 self.departure_start = Some(start);
@@ -212,6 +208,7 @@ impl HistorySmoothingVideoProcessor {
 }
 
 const MINIMUM_PAN_SECONDS: f64 = 0.25;
+const DEPARTURE_PAN_SECONDS: f64 = 1.0;
 
 fn select_layout(
     frames: &CropHistory,
