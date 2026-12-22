@@ -151,7 +151,8 @@ fn captions_are_blank(bytes: &[u8]) -> bool {
 fn validate_captions(staged: &str, original: &Path) -> Result<()> {
     let check = Command::new("ffmpeg")
         .args([
-            "-v", "error", "-xerror", "-i", staged, "-map", "0:s:0", "-f", "srt", "-",
+            "-v", "error", "-xerror", "-format_whitelist", "srt", "-i", staged,
+            "-map", "0:s:0", "-f", "srt", "-",
         ])
         .output()
         .with_context(|| format!("Running ffmpeg to read captions from {}", original.display()))?;
@@ -296,7 +297,7 @@ async fn main() -> Result<()> {
                 let converted = format!("{output_dir}/transcript.ass");
                 let positioned = format!("{output_dir}/positioned-captions.ass");
                 let status = Command::new("ffmpeg")
-                    .args(["-v", "error", "-i", &srt_path, &converted])
+                    .args(["-v", "error", "-format_whitelist", "srt", "-i", &srt_path, &converted])
                     .status()
                     .context("converting SRT captions to ASS")?;
                 anyhow::ensure!(status.success(), "converting SRT captions to ASS failed: {status}");

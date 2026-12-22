@@ -362,6 +362,7 @@ if __name__ == "__main__":
         for name, content in [
             ("junk", b"Leading junk\n" + SRT),
             ("no-text", b"1\n00:00:00,300 --> 00:00:00,900\n"),
+            ("webvtt", b"WEBVTT\n\n00:00:00.300 --> 00:00:00.900\nLOCAL CAPTION\n"),
         ]:
             srt = root / f"{name}.srt"
             srt.write_bytes(content)
