@@ -395,7 +395,7 @@ fn held_unequal_split_that_repeats_a_face_gives_way_to_todays_halves() {
     let halves = frame([60., 102., 132.], [12., 12., 10.], Layout::Halves(1));
     // Halves would be near duplicates, which become a single crop.
     let single = Frame {
-        heights: [10., 24., 10.],
+        heights: [10., 12.4, 10.],
         ..frame([62., 96., 132.], [12., 32., 12.], Layout::Together)
     };
     for after in [halves, single] {
