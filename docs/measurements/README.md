@@ -45,6 +45,28 @@ source, so it says little about other dance footage. Wall times are serial runs.
 All 32 local clips were also converted with `--keep-text` at both versions. The
 same 42 frames change and no others.
 
+The 2026-12-23 rows are at `b304816`, which follows a person through a lost face.
+Five samples per second were judged by eye. The same samples of 0.5.0 score:
+
+| Clips | 0.5.0 | `b304816` |
+| --- | --- | --- |
+| Seven unseen passages | 51 | 51 |
+| Thirteen tuned passages | 616 | 334 |
+
+So the gain is not yet shown on unseen footage. Most of it comes from passages
+where a performer turns away from the camera. `concert-two-guitars` accounts for 160 of it. Its
+2026-12-22 row says 10, but a pane that showed only the crowd was accepted then
+and counts as missed here, which puts 0.5.0 at 170. `music-fresh-a` to `-d` were
+chosen as unseen but shaped the quarter-second rule, so they are `tuned`.
+
+`news-fresh-d` got worse, from 35 to 45: the crop leaves a man facing away for a
+passer-by who shows a face. In `news-street-protest` one man is still lost
+for about 15 frames, as in 0.5.0. Five of these passages were also converted with `--no-follow`
+and matched 0.5.0. With `--keep-text` every clip changes on the same
+frames, except one where a letterboxed shot hides part of the change. Other work was
+running on the machine, so the wall times are not a speed baseline, and the interview
+clips were not measured again.
+
 ## captions.tsv
 
 Run `sh .githooks/check.sh release` from the repository root. The caption suite
