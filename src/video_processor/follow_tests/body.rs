@@ -366,6 +366,27 @@ fn body_and_head_claims_keep_their_subject() {
 
     for (scene, frames, expected) in [
         ("crossing head", crossing, vec![vec![100.]; 6]),
+        (
+            "body after a miss",
+            vec![opening.clone(), bodies(vec![torso(100.)]), Frame::default(), bodies(vec![torso(112.)])],
+            vec![vec![100.], vec![100.], vec![], vec![]],
+        ),
+        (
+            "two people claim one body",
+            vec![
+                Frame {
+                    faces: vec![face(90., 80., 24., 0.95), face(115., 80., 24., 0.95)],
+                    ..Frame::default()
+                },
+                bodies(vec![person(60., 65., 145., 173.)]),
+            ],
+            vec![vec![90., 115.], vec![]],
+        ),
+        (
+            "body with too little overlap",
+            vec![opening.clone(), bodies(vec![torso(100.)]), bodies(vec![torso(130.)])],
+            vec![vec![100.], vec![100.], vec![]],
+        ),
     ] {
         let (_, _, selected) = render(
             SimpleSmoothingVideoProcessor::new(),
