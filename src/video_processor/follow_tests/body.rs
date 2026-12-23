@@ -82,17 +82,19 @@ fn the_crop_follows_the_body_and_returns_to_the_head_and_the_face() {
         ];
         for (pictures, calls, selected) in modes {
             for (i, x) in [(56, 210.), (76, 236.), (84, 252.)] {
+                // Half a head for the handoff, plus the simple smoother's 24 pixels.
                 assert!(
-                    pictures[i].1 && (pictures[i].0 - x).abs() < 20.,
+                    pictures[i].1 && (pictures[i].0 - x).abs() < 38.,
                     "frame {i}: {:?}",
                     pictures[i]
                 );
             }
             assert!(selected[..86].iter().all(|frame| frame.len() == 1));
+            // The head takes over from x=210 with the smallest move onto its box.
             if head_without_body {
-                assert_eq!(selected[57], vec![(218., 80.)]);
+                assert_eq!(selected[57], vec![(210., 80.)]);
             } else {
-                assert_eq!(selected[58], vec![(236., 80.)]);
+                assert_eq!(selected[58], vec![(if direct_face { 236. } else { 222. }, 80.)]);
             }
             assert!(selected[86..].iter().all(Vec::is_empty));
             assert!(calls.iter().all(|&i| i < 86));

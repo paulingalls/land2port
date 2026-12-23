@@ -55,7 +55,12 @@ impl Track {
             (support.offset, support.size)
         } else {
             let (x, y) = if self.on_body {
-                (observed.cx(), observed.cy())
+                // Move only as far as the head requires. Jumping to its centre
+                // would read as speed and project the subject across the frame.
+                (
+                    self.last.cx().clamp(observed.xmin(), observed.xmax()),
+                    self.last.cy().clamp(observed.ymin(), observed.ymax()),
+                )
             } else {
                 self.expected_center(pts)
             };
