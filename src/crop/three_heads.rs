@@ -72,15 +72,14 @@ impl ThreeHeads {
         let containing = [preferred, alternate]
             .into_iter()
             .find(|(_, candidate)| candidate.contains);
+        let avoid_repeat = separating.filter(|_| halves.1.repeats);
         let chosen = match self.0 {
-            None if halves.1.repeats && separating.is_some() => separating.unwrap_or(&halves),
-            None if similar_sizes_and_spacing(sorted) => containing.unwrap_or(&halves),
-            None => &halves,
-            Some(Arrangement::Halves) if halves.1.repeats && separating.is_some() => {
-                separating.unwrap_or(&halves)
-            }
-            Some(Arrangement::Halves) if !halves.1.contains => containing.unwrap_or(&halves),
-            Some(Arrangement::Halves) => &halves,
+            None => avoid_repeat
+                .or_else(|| containing.filter(|_| similar_sizes_and_spacing(sorted)))
+                .unwrap_or(&halves),
+            Some(Arrangement::Halves) => avoid_repeat
+                .or_else(|| containing.filter(|_| !halves.1.contains))
+                .unwrap_or(&halves),
             Some(arrangement) => {
                 let (held, other) = match arrangement {
                     Arrangement::SingleLeft => (&left, &right),
@@ -181,10 +180,8 @@ fn asymmetric(top: &[&Hbb], bottom: &[&Hbb], width: f32, height: f32) -> [CropAr
 }
 
 fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] {
-    // Mirror the two-heads stacked crop: two half-width crops side-by-side with 8:9 height
     let (crop_width, crop_height, default_y) = half_stack_dims(frame_width, frame_height);
 
-    // Default crop positions
     let mut x1 = 0.0;
     let mut x2 = crop_width;
     let mut crop1_y = default_y;
@@ -192,7 +189,6 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] 
     let crop1_default = CropArea::new(x1, crop1_y, crop_width, crop_height);
     let crop2_default = CropArea::new(x2, crop2_y, crop_width, crop_height);
 
-    // Check if all heads are fully contained in at least one default crop
     let all_heads_contained = heads.iter().all(|head| {
         let head_xmin = head.xmin();
         let head_xmax = head.xmax();
@@ -204,7 +200,6 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] 
     });
 
     if all_heads_contained {
-        // Vertically adjust crops while keeping default x positions
         let frame_center = frame_width / 2.0;
         let mut left_heads = Vec::new();
         let mut right_heads = Vec::new();
@@ -225,7 +220,6 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] 
         return [crop1, crop2];
     }
 
-    // Assign heads to crops based on which side of the frame they're closer to
     let frame_center = frame_width / 2.0;
     let mut crop1_heads = Vec::new();
     let mut crop2_heads = Vec::new();
@@ -237,7 +231,6 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] 
         }
     }
 
-    // Vertical positioning per side (top/bottom bias like two-heads)
     if !crop1_heads.is_empty() {
         crop1_y = vertical_y_for_heads(&crop1_heads, default_y, frame_height, crop_height);
     }
@@ -246,7 +239,6 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] 
         crop2_y = vertical_y_for_heads(&crop2_heads, default_y, frame_height, crop_height);
     }
 
-    // Horizontal positioning to contain assigned heads
     if !crop1_heads.is_empty() {
         let min_x = crop1_heads
             .iter()
@@ -261,7 +253,6 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] 
         } else {
             x1 = min_x;
         }
-        // Clamp within its half
         x1 = x1.max(0.0).min(crop_width);
     }
 
@@ -279,15 +270,12 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] 
         } else {
             x2 = max_x - crop_width;
         }
-        // Clamp within its half start position
         x2 = x2.max(0.0).min(crop_width);
     }
 
-    // Create the crops
     let mut crop1 = CropArea::new(x1, crop1_y, crop_width, crop_height);
     let mut crop2 = CropArea::new(x2, crop2_y, crop_width, crop_height);
 
-    // Verify that every head is fully contained in at least one crop, adjust if not
     for head in heads {
         let head_xmin = head.xmin();
         let head_xmax = head.xmax();
