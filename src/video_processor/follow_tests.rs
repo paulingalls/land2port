@@ -4,6 +4,8 @@ use crate::history_smoothing_video_processor::HistorySmoothingVideoProcessor;
 use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
 use usls::Hbb;
 
+mod body;
+
 const SOURCE: (u32, u32) = (320, 180);
 const RATE: usize = 24;
 const WINDOW: usize = 8;

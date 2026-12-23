@@ -1,0 +1,301 @@
+use super::*;
+
+fn person(left: f32, top: f32, right: f32, bottom: f32) -> Hbb {
+    Hbb::default()
+        .with_xyxy(left, top, right, bottom)
+        .with_name("body")
+}
+
+fn moving_body(index: usize) -> Frame {
+    let x = 70. + (index as f32 - 12.).clamp(0., 35.) * 4.;
+    let mut frame = Frame {
+        marks: vec![(x, 95., 255)],
+        ..Frame::default()
+    };
+    if index < 12 {
+        frame.faces.push(face(x, 80., 24., 0.95));
+    } else {
+        frame.bodies.push(person(x - 34., 93., x + 34., 173.));
+    }
+    frame
+}
+
+#[test]
+fn the_crop_follows_the_body_and_returns_to_the_head_and_the_face() {
+    for (direct_face, head_without_body) in [(false, false), (true, false), (false, true)] {
+        let frames: Vec<_> = (0..90)
+            .map(|i| {
+                let mut frame = moving_body(i);
+                if i >= 58 {
+                    let x = if i >= 78 { 252. } else { 236. };
+                    frame.marks = vec![(x, 95., 255)];
+                    frame.bodies = vec![person(175., 55., 255., 173.)];
+                    if direct_face || i >= 78 {
+                        frame.faces.push(face(x, 80., 24., 0.95));
+                    } else {
+                        let head_x = if head_without_body {
+                            x.min(218. + (i - 57) as f32 * 6.)
+                        } else {
+                            x
+                        };
+                        frame.heads.push(head(head_x, 80., 28.));
+                    }
+                }
+                if head_without_body && i == 57 {
+                    frame.bodies.clear();
+                    frame.heads.push(head(218., 80., 28.));
+                }
+                if i >= 86 {
+                    frame.faces.clear();
+                    frame.cut = i == 86;
+                }
+                frame
+            })
+            .collect();
+        let measure = |p: Picture<'_>| {
+            let width = p.row(0).len();
+            let visible = (0..width * 16 / 9).any(|y| p.row(y).iter().any(|&v| v > 235));
+            (p.camera(SOURCE.0), visible)
+        };
+        let modes = [
+            render(
+                HistorySmoothingVideoProcessor::new(),
+                WINDOW,
+                &[],
+                &frames,
+                measure,
+            ),
+            render(
+                SimpleSmoothingVideoProcessor::new(),
+                WINDOW,
+                &[],
+                &frames,
+                measure,
+            ),
+            render(
+                SimpleSmoothingVideoProcessor::new(),
+                0,
+                &[],
+                &frames,
+                measure,
+            ),
+        ];
+        for (pictures, calls, selected) in modes {
+            for (i, x) in [(56, 210.), (76, 236.), (84, 252.)] {
+                assert!(
+                    pictures[i].1 && (pictures[i].0 - x).abs() < 20.,
+                    "frame {i}: {:?}",
+                    pictures[i]
+                );
+            }
+            assert!(selected[..86].iter().all(|frame| frame.len() == 1));
+            if head_without_body {
+                assert_eq!(selected[57], vec![(218., 80.)]);
+            } else {
+                assert_eq!(selected[58], vec![(236., 80.)]);
+            }
+            assert!(selected[86..].iter().all(Vec::is_empty));
+            assert!(calls.iter().all(|&i| i < 86));
+        }
+    }
+}
+
+#[test]
+fn a_stretched_limb_does_not_pan() {
+    let frames: Vec<_> = (0..100)
+        .map(|i| {
+            let mut frame = moving_body(i);
+            if (60..75).contains(&i) {
+                frame.bodies = vec![person(126., 93., 244., 173.)];
+            } else if (80..95).contains(&i) {
+                frame.bodies = vec![person(176., 93., 294., 173.)];
+            }
+            frame
+        })
+        .collect();
+    let (camera, _, selected) =
+        render(SimpleSmoothingVideoProcessor::new(), 0, &[], &frames, |p| {
+            p.camera(SOURCE.0)
+        });
+    for (i, &x) in camera.iter().enumerate().skip(55) {
+        assert!((x - 210.).abs() < 3., "frame {i}: {x}, {:?}", selected[i]);
+    }
+}
+
+#[test]
+fn a_crossing_body_does_not_take_the_crop() {
+    for reverse in [false, true] {
+        let frames: Vec<_> = (0..95)
+            .map(|i| {
+                let mut frame = moving_body(i);
+                if (56..62).contains(&i) {
+                    let offset = if reverse { -30. } else { 30. };
+                    let x = 210. + offset;
+                    frame.bodies.push(person(x - 34., 93., x + 34., 173.));
+                    if reverse {
+                        frame.bodies.reverse();
+                    }
+                } else if i >= 62 {
+                    let x = 210. + if reverse { -1. } else { 1. } * (i - 62) as f32 * 2.5;
+                    frame.bodies = vec![person(x - 34., 93., x + 34., 173.)];
+                }
+                frame
+            })
+            .collect();
+        let (camera, _, selected) =
+            render(SimpleSmoothingVideoProcessor::new(), 0, &[], &frames, |p| {
+                p.camera(SOURCE.0)
+            });
+        for &x in &camera[55..] {
+            assert!((x - 210.).abs() < 3., "{x}");
+        }
+        assert!(selected[56..].iter().all(Vec::is_empty));
+    }
+}
+
+#[test]
+fn losing_the_body_at_the_edge_recentres() {
+    for right in [false, true] {
+        let mirror = |x: f32| if right { 320. - x } else { x };
+        let frames: Vec<_> = (0..125)
+            .map(|i| {
+                let mut frame = Frame::default();
+                let x = 118. - (i as f32 - 12.).clamp(0., 76.) * 2.;
+                if i < 12 {
+                    frame.faces.push(face(mirror(x), 80., 24., 0.95));
+                } else if i < 88 {
+                    let a = mirror((x - 34.).max(0.));
+                    let b = mirror(x + 34.);
+                    frame.bodies.push(person(a.min(b), 93., a.max(b), 173.));
+                } else {
+                    frame.bodies.push(person(140., 93., 210., 173.));
+                }
+                frame
+            })
+            .collect();
+        let measure = |p: Picture<'_>| p.camera(SOURCE.0);
+        for (camera, _, selected) in [
+            render(
+                HistorySmoothingVideoProcessor::new(),
+                WINDOW,
+                &[],
+                &frames,
+                measure,
+            ),
+            render(
+                SimpleSmoothingVideoProcessor::new(),
+                WINDOW,
+                &[],
+                &frames,
+                measure,
+            ),
+            render(
+                SimpleSmoothingVideoProcessor::new(),
+                0,
+                &[],
+                &frames,
+                measure,
+            ),
+        ] {
+            assert!(
+                camera[50..88].iter().any(|x| (x - mirror(67.5)).abs() < 6.),
+                "edge: {:?}",
+                &camera[65..88]
+            );
+            assert!(
+                (camera[124] - 160.).abs() < 4.,
+                "centre: {}, {:?}",
+                camera[124],
+                selected[84..90].to_vec()
+            );
+        }
+    }
+}
+
+#[test]
+fn each_pane_follows_its_own_body() {
+    let source = (320, 240);
+    let frames: Vec<_> = (0..56)
+        .map(|i| {
+            let travel = (i as f32 - 12.).clamp(0., 19.) * 4.5;
+            let top = 120. - travel;
+            let bottom = 120. + travel;
+            let mut frame = Frame {
+                marks: vec![(65., top, 255), (242., bottom, 2)],
+                ..Frame::default()
+            };
+            if i < 12 {
+                frame.faces = vec![face(65., top, 24., 0.95), face(242., bottom, 24., 0.95)];
+            } else {
+                frame.bodies = vec![
+                    person(32., top + 8., 98., top + 35.),
+                    person(209., bottom + 8., 275., bottom + 35.),
+                ];
+                if i % 2 == 0 {
+                    frame.bodies.reverse();
+                }
+            }
+            frame
+        })
+        .collect();
+    let measure = |p: Picture<'_>| {
+        let width = p.row(0).len();
+        let pane = width * 8 / 9;
+        let columns = width / 3..width * 3 / 5;
+        let top = (0..pane).any(|y| p.row(y)[columns.clone()].iter().any(|&v| v > 235));
+        let bottom = (pane..2 * pane).any(|y| p.row(y)[columns.clone()].iter().any(|&v| v < 12));
+        top && bottom
+    };
+    let flags = &["--use-stack-crop"];
+    for (pictures, _, _) in [
+        render_sized(
+            source,
+            HistorySmoothingVideoProcessor::new(),
+            WINDOW,
+            flags,
+            &frames,
+            measure,
+        ),
+        render_sized(
+            source,
+            SimpleSmoothingVideoProcessor::new(),
+            WINDOW,
+            flags,
+            &frames,
+            measure,
+        ),
+        render_sized(
+            source,
+            SimpleSmoothingVideoProcessor::new(),
+            0,
+            flags,
+            &frames,
+            measure,
+        ),
+    ] {
+        assert!(pictures[46] && pictures[55]);
+    }
+}
+
+#[test]
+fn a_body_already_supporting_another_head_cannot_carry_the_missing_face() {
+    let frames = [
+        Frame {
+            faces: vec![face(70., 80., 24., 0.95), face(105., 80., 24., 0.95)],
+            ..Frame::default()
+        },
+        Frame {
+            heads: vec![head(105., 80., 28.)],
+            bodies: vec![person(65., 65., 135., 173.), person(95., 65., 155., 173.)],
+            ..Frame::default()
+        },
+    ];
+    let (_, _, selected) = render(
+        SimpleSmoothingVideoProcessor::new(),
+        0,
+        &[],
+        &frames,
+        |_| (),
+    );
+    assert_eq!(selected[1], vec![(105., 80.)]);
+}

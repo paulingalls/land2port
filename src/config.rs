@@ -106,7 +106,7 @@ pub(crate) fn joint_model(device: usls::Device) -> Result<Config> {
         .with_model_coreml_model_format(0)
         .with_class_names(&NAMES)
         .with_class_confs(&[0.5])
-        .retain_classes(&[7]))
+        .retain_classes(&[0, 7]))
 }
 
 pub(crate) const CLIP_IMAGE_MODEL: &str =
