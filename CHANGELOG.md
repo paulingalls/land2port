@@ -2,6 +2,13 @@
 
 `xp.py release stamp` writes this file from the notes in `changes/`.
 
+## 0.4.0
+
+`--keep-text` preserves and holds full-frame text graphics using CLIP ViT-B/32,
+so ordinary scene text alone leaves the subject crop in place.
+
+Release steps: none
+
 ## 0.3.1
 
 Use a single crop on the largest detected subject when both stacked panes cover mostly the same area and show the same subjects.
