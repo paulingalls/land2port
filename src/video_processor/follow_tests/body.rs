@@ -441,3 +441,18 @@ fn body_and_head_claims_keep_their_subject() {
         assert_eq!(centres, expected, "{scene}");
     }
 }
+
+#[test]
+fn joint_inference_stops_when_a_face_returns_to_its_body() {
+    let face_at = |x| Frame { faces: vec![face(x, 80., 24., 0.95)], ..Frame::default() };
+    let body = person(66., 60., 134., 173.);
+    let frames = [
+        face_at(100.),
+        Frame { bodies: vec![body.clone()], ..Frame::default() },
+        Frame { bodies: vec![body], ..face_at(131.) },
+        face_at(131.),
+        face_at(131.),
+    ];
+    let (_, calls, _) = render(SimpleSmoothingVideoProcessor::new(), 0, &[], &frames, |_| ());
+    assert_eq!(calls, [1, 2]);
+}
