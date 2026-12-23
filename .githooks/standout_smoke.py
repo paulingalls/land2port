@@ -3,7 +3,7 @@
 import subprocess
 
 from caption_frames import face_pixel
-from follow_smoke import assert_centered_shirt, convert, decoded, figure, stages, turned_head
+from follow_smoke import assert_centered_shirt, convert, decoded, figure, shirt_columns, stages, turned_head
 
 COUNT = 18
 
@@ -40,18 +40,27 @@ def standout_source(root, *, slide=False):
     return source
 
 
+def check_standout_person(root, binary, timeline, source, name, flags):
+    output = root / f"standout-{name}.mp4"
+    result = convert(binary, source, output, *flags)
+    assert result.returncode == 0, result.stderr
+    frames = decoded(output)
+    assert len(frames) == COUNT and timeline(output) == timeline(source), name
+    if name == "none":
+        # At 12 fps the third frame is too early and the fourth reaches 0.25 s.
+        early = shirt_columns(frames[2])
+        mean = sum(early) / len(early) if early else None
+        assert mean is not None and mean < 90, ("shirt before admission", mean)
+        assert_centered_shirt(frames[3], "shirt at admission")
+    assert_centered_shirt(frames[-1], name)
+    joint = stages(output).get("joint", {})
+    assert joint.get("count") == COUNT, (name, joint)
+
+
 def check_standout(root, binary, timeline, smoothers):
     source = standout_source(root)
-    expected_times = timeline(source)
     for name, flags in [*smoothers, ("text", ["--keep-text"])]:
-        output = root / f"standout-{name}.mp4"
-        result = convert(binary, source, output, *flags)
-        assert result.returncode == 0, result.stderr
-        frames = decoded(output)
-        assert len(frames) == COUNT and timeline(output) == expected_times, name
-        assert_centered_shirt(frames[-1], name)
-        joint = stages(output).get("joint", {})
-        assert joint.get("count") == COUNT, (name, joint)
+        check_standout_person(root, binary, timeline, source, name, flags)
 
     slide = standout_source(root, slide=True)
     output = root / "printed-cropped.mp4"

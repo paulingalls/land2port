@@ -230,13 +230,18 @@ def figure(x, y, hidden):
     return face_pixel(0, y, [], False)
 
 
-def assert_centered_shirt(frame, name):
-    columns = [
+def shirt_columns(frame):
+    return [
         pixel % 360
         for pixel, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3]))
         if g > 95 and g - r > 45 and g - b > 40
     ]
-    assert len(columns) > 5000 and 90 < sum(columns) / len(columns) < 270, (name, len(columns))
+
+
+def assert_centered_shirt(frame, name):
+    columns = shirt_columns(frame)
+    mean = sum(columns) / len(columns) if columns else None
+    assert len(columns) > 5000 and 90 < mean < 270, (name, len(columns), mean)
 
 
 def check_body_fallback(root, binary, timeline, smoothers):
