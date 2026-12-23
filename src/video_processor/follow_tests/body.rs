@@ -387,6 +387,45 @@ fn body_and_head_claims_keep_their_subject() {
             vec![opening.clone(), bodies(vec![torso(100.)]), bodies(vec![torso(130.)])],
             vec![vec![100.], vec![100.], vec![]],
         ),
+        (
+            "head below expected position",
+            vec![
+                Frame { faces: vec![face(90., 100., 28., 0.95)], ..Frame::default() },
+                Frame { heads: vec![head(92., 145., 50.)], ..Frame::default() },
+            ],
+            vec![vec![90.], vec![]],
+        ),
+        (
+            "head shared by two bodies",
+            vec![
+                opening.clone(),
+                bodies(vec![person(66., 60., 134., 173.)]),
+                Frame {
+                    heads: vec![head(122., 75., 28.)],
+                    bodies: vec![person(66., 60., 134., 173.), person(110., 60., 150., 100.)],
+                    ..Frame::default()
+                },
+            ],
+            vec![vec![100.]; 3],
+        ),
+        (
+            "returning head too large",
+            vec![
+                opening,
+                Frame {
+                    heads: vec![head(100., 80., 28.)],
+                    bodies: vec![person(66., 60., 154., 173.)],
+                    ..Frame::default()
+                },
+                bodies(vec![person(66., 60., 154., 173.)]),
+                Frame {
+                    heads: vec![head(118., 90., 60.)],
+                    bodies: vec![person(66., 60., 154., 173.)],
+                    ..Frame::default()
+                },
+            ],
+            vec![vec![100.]; 4],
+        ),
     ] {
         let (_, _, selected) = render(
             SimpleSmoothingVideoProcessor::new(),
