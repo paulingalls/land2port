@@ -67,7 +67,7 @@ fn scored(
                         is_cut: cut,
                     }
                 } else {
-                    DetectedFrame::new(image, detection, cut, args, &mut followed, pts)
+                    DetectedFrame::new(image, detection, cut, args, &mut followed, pts, Some(|_: &usls::Image| Ok(Vec::new()))).unwrap()
                 };
                 if args.object == "face" {
                     ready.extend(still.push(frame, args));
@@ -228,7 +228,7 @@ fn a_faint_face_of_another_size_or_height_is_not_the_followed_one() {
                     .with_name("face")
                     .with_confidence(score),
             );
-            followed.select(&detection, &args, pts, false).len()
+            followed.select(&detection, &args, pts, false, None::<fn() -> Result<Vec<usls::Hbb>>>).unwrap().len()
         };
         assert_eq!(select(0, 24., 60., 0.9), 1);
         select(1, size, y, 0.5)

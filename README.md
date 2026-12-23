@@ -110,7 +110,7 @@ cargo run --release -- \
 #### Object Detection
 - `--object <TYPE>`: Object type to detect - `face`, `head`, `sports ball`, `frisbee`, `person`, `car`, `motorcycle`, `truck`, or `boat` (default: `face`)
 - `--object-prob-threshold <FLOAT>`: Minimum confidence for new subjects (default: `0.75`). A matching face in the same shot can continue at two thirds of this threshold.
-- `--no-follow`: Disable face continuation and apply the full confidence threshold on every frame.
+- `--no-follow`: Disable face continuation and head fallback. Apply the full confidence threshold on every frame.
 - `--min-area-ratio <FLOAT>`: Drop detections smaller than this fraction of the *largest* detection's area, so incidental objects (e.g. faces printed on a book cover or poster, or distant bystanders) don't inflate the object count and split the real subject across a stacked crop. The default `0.05` keeps anything down to ~1/5 the dominant object's linear size; a genuine co-subject at similar distance is always kept. Set to `0` to disable. `sports ball` objects are exempt. (default: `0.05`)
 
 #### Model Configuration
@@ -147,12 +147,18 @@ The tool uses YOLO to detect objects in each video frame. A new face must meet t
 full confidence threshold. A face that matches an earlier accepted face in the
 same shot can continue at two thirds of that threshold. If it disappears, it can
 still qualify at the lower threshold when it returns within 0.25 seconds of its
-last detection, measured on the source timeline. A cut clears those matches.
-With `--no-follow` or an object type other than `face`, each frame uses the full
-threshold.
+last observation, measured on the source timeline. When a followed face is
+missing, the DEIMv2-Wholebody34 N detector can supply a matching head at the
+face's expected position. The crop follows a face-sized box carried by the
+head until the face returns. Heads alone cannot start a track, and a cut clears
+all matches. CPU and CoreML load the fallback model at startup, fetching it if
+needed. Download or load failure stops conversion and names the model. CUDA and
+TensorRT disable head fallback and report that on stderr. With `--no-follow`
+or any object other than `face`, each frame uses the full threshold and the
+joint model stays unloaded.
 Use the `--object` param to select which type of object to detect. Current options:
 - **face**: Detects faces
-- **head**: Detects heads
+- **head**: Detects heads using the dedicated YOLOv8 head model
 - **person**: Detects people
 - **sports ball**: Detects sport balls
 - **frisbee**: Detects frisbees
@@ -202,7 +208,8 @@ opens centred, and text graphics can still use the full frame.
 - Skips corrupt packets reported as invalid data during reading or submission to the video decoder. I/O errors stop conversion.
 - Preserves frame presentation times relative to the first frame, including uneven intervals and gaps. When timestamps are missing or go backwards, the converter uses the previous frame duration or the estimated frame rate.
 - Checks source frames for cuts before drawing annotations. At a cut the processor finishes buffered frames using the previous shot’s targets, then starts fresh.
-- `--keep-text` checks for text on frames without selected subjects. When
+- `--keep-text` checks for text on frames without selected subjects. A head
+  supporting a followed face counts as a subject. When
   PP-OCRv5 mobile text boxes pass the confidence and area thresholds, the
   CLIP ViT-B/32 image encoder scores the whole source frame. Repeated graphic
   hits confirm letterboxing. Half a second of look-ahead can preserve a
@@ -517,7 +524,9 @@ their own upstream licenses. YOLO weights use
 services built around the weights; commercial use of the Ultralytics-derived
 models without releasing your app under AGPL requires an Ultralytics Enterprise
 License. The PP-OCRv5 mobile detector uses Apache-2.0 and the Xenova CLIP
-image encoder uses MIT. See [NOTICE.md](NOTICE.md) for model attribution.
+image encoder uses MIT. Face following uses the repackaged
+[PINTO model zoo DEIMv2-Wholebody34 N export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
+under Apache-2.0 and the DINOv3 license. See [NOTICE.md](NOTICE.md) for model attribution.
 
 ## Acknowledgments
 

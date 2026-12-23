@@ -6,6 +6,7 @@ use crate::followed_faces::FollowedFaces;
 use crate::graphics::{self, GraphicFrame, GraphicShot, Graphics};
 use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
+use crate::joint_model::JointModel;
 use crate::{inference, metrics};
 use crate::still_faces::{DetectedFrame, StillFaces};
 use crate::subtitles::{self, ShotLayouts};
@@ -28,9 +29,11 @@ impl DetectedFrame {
         args: &Args,
         followed: &mut FollowedFaces,
         pts: i64,
-    ) -> Self {
-        let objects = followed.select(&detection, args, pts, is_cut);
-        Self { image, objects, detection, is_cut }
+        heads: Option<impl FnOnce(&usls::Image) -> Result<Vec<usls::Hbb>>>,
+    ) -> Result<Self> {
+        let source = &image;
+        let objects = followed.select(&detection, args, pts, is_cut, heads.map(|detect| move || detect(source)))?;
+        Ok(Self { image, objects, detection, is_cut })
     }
 
     pub(crate) fn crop_objects(&self, args: &Args) -> Vec<&usls::Hbb> {
@@ -119,6 +122,7 @@ fn apply_subtitle_layout(ready: &mut GraphicFrame, layouts: &mut ShotLayouts) ->
 
 pub trait VideoProcessor {
     fn process_video(&mut self, args: &Args, processed_video: &str) -> Result<ProcessedVideo> {
+        let mut joint = JointModel::load(args)?;
         let mut subtitle_layouts = if graphics::enabled(args) {
             subtitles::scan(args)?
         } else {
@@ -239,7 +243,8 @@ pub trait VideoProcessor {
                 let is_cut = cut_detector.is_cut(&image)?;
                 let frame = DetectedFrame::new(
                     image, detection, is_cut, args, &mut followed, batch.times[index].pts,
-                );
+                    joint.as_mut().map(|model| move |image: &usls::Image| model.heads(image)),
+                )?;
                 if args.object == "face" {
                     for ready in still_faces.push(frame, args) {
                         deliver(ready, &mut viewer)?;
@@ -333,7 +338,7 @@ mod tests {
                     .hbbs
                     .push(face.with_name("face").with_confidence(0.95));
             }
-            let frame = DetectedFrame::new(image, detection, false, &args, &mut followed, i64::from(i));
+            let frame = DetectedFrame::new(image, detection, false, &args, &mut followed, i64::from(i), Some(|_: &usls::Image| Ok(Vec::new()))).unwrap();
             for ready in tracker.push(frame, &args) {
                 let objects = ready.crop_objects(&args);
                 assert_eq!(objects.len(), 1);
@@ -362,3 +367,6 @@ mod subtitle_tests;
 
 #[cfg(test)]
 mod followed_face_tests;
+
+#[cfg(test)]
+mod follow_tests;
