@@ -50,6 +50,7 @@ struct Frame {
     widths: [f32; 3],
     heights: [f32; 3],
     visible: [bool; 3],
+    stray: bool,
     shown_twice: Option<usize>,
     cut: bool,
     layout: Option<Layout>,
@@ -62,6 +63,7 @@ fn frame(centres: [f32; 3], widths: [f32; 3], layout: Layout) -> Frame {
         widths,
         heights: [10.; 3],
         visible: [true; 3],
+        stray: false,
         shown_twice: None,
         cut: false,
         layout: Some(layout),
@@ -106,6 +108,9 @@ fn render(processor: impl VideoProcessor, window: usize, scale: u32, frames: &[F
                             fixture.heights[i] * scale,
                         )
                     })
+                    .chain(fixture.stray.then(|| {
+                        Hbb::from_cxcywh(110. * scale, 90. * scale, 8. * scale, 8. * scale)
+                    }))
                     .collect();
                 ready.frame.image = usls::Image::from(RgbImage::from_fn(width, height, |x, y| {
                     // The background ramp resets at each pane boundary.
@@ -280,6 +285,28 @@ fn arrangement_returns_after_partial_and_complete_detection_loss() {
         ]
         .concat(),
     );
+}
+
+#[test]
+fn arrangement_returns_after_a_stray_fourth_face_or_a_close_group() {
+    let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
+    let after = Frame {
+        widths: [10., 16., 12.],
+        ..before
+    };
+    let stray = Frame {
+        stray: true,
+        layout: None,
+        ..before
+    };
+    let close = Frame {
+        centres: [71., 96., 121.],
+        layout: None,
+        ..before
+    };
+    for gap in [stray, close] {
+        check(1, &[vec![before; 10], vec![gap; 4], vec![after; 8]].concat());
+    }
 }
 
 #[test]
