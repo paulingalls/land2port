@@ -348,3 +348,36 @@ fn a_body_showing_an_unfollowed_head_cannot_carry_the_missing_face() {
     );
     assert!(selected[1].is_empty(), "{:?}", selected[1]);
 }
+
+#[test]
+fn body_and_head_claims_keep_their_subject() {
+    let opening = Frame {
+        faces: vec![face(100., 80., 24., 0.95)],
+        ..Frame::default()
+    };
+    let bodies = |bodies| Frame { bodies, ..Frame::default() };
+    let torso = |x: f32| person(x - 34., 93., x + 34., 173.);
+    let mut crossing = vec![opening.clone(), bodies(vec![torso(100.)])];
+    crossing.extend([108., 118., 128., 138.].map(|x| Frame {
+        heads: vec![head(x, 76., 20.)],
+        bodies: vec![torso(100.), person(x - 13., 70., x + 13., 150.)],
+        ..Frame::default()
+    }));
+
+    for (scene, frames, expected) in [
+        ("crossing head", crossing, vec![vec![100.]; 6]),
+    ] {
+        let (_, _, selected) = render(
+            SimpleSmoothingVideoProcessor::new(),
+            0,
+            &["--use-stack-crop"],
+            &frames,
+            |_| (),
+        );
+        let centres: Vec<Vec<_>> = selected
+            .iter()
+            .map(|frame| frame.iter().map(|&(x, _)| x).collect())
+            .collect();
+        assert_eq!(centres, expected, "{scene}");
+    }
+}
