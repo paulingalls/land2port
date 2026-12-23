@@ -204,3 +204,30 @@ fn printed_people_leave_graphics_letterboxed_through_classifier_misses() {
     );
     assert!(letterboxed.iter().all(|&frame| frame), "{letterboxed:?}");
 }
+
+#[test]
+fn head_mode_subjects_prevent_graphic_letterboxing() {
+    let frames: Vec<_> = (0..8).map(|_| Input::subject(48.)).collect();
+    let letterboxed = render_sequence(
+        SimpleSmoothingVideoProcessor::new(),
+        SOURCE,
+        12,
+        0,
+        &["--object", "head", "--keep-text"],
+        &frames,
+        |input, args| {
+            let mut shot = GraphicShot::new(12.);
+            let mut out = Vec::new();
+            for mut ready in input {
+                for object in &mut ready.frame.objects {
+                    *object = object.clone().with_name("head");
+                }
+                out.extend(shot.push(ready.frame, None, true, args, |_| Ok(0.7)).unwrap());
+            }
+            out.extend(shot.finish());
+            out
+        },
+        |p| p.row(99)[54] < 10,
+    );
+    assert!(!letterboxed.contains(&true), "{letterboxed:?}");
+}
