@@ -241,11 +241,16 @@ impl HistorySmoothingVideoProcessor {
 const MINIMUM_PAN_SECONDS: f64 = 0.25;
 const DEPARTURE_PAN_SECONDS: f64 = 1.0;
 
-/// Whether a split holds for the whole look-ahead. A cut or the end of the video
-/// leaves too few frames for it to last.
+/// Whether a split holds for the whole look-ahead, apart from brief missed detections.
+/// A cut or the end of the video leaves too few frames for it to last.
 fn split_lasts(frames: &CropHistory, window: usize) -> bool {
+    let mut gap = 0;
     frames.len() > window
-        && frames.iter().all(|frame| matches!(frame.crop, CropResult::Stacked(..)))
+        && matches!(frames[window].crop, CropResult::Stacked(..))
+        && frames.iter().all(|frame| {
+            gap = if matches!(frame.crop, CropResult::Stacked(..)) { 0 } else { gap + 1 };
+            gap < (window / 4).max(1) && !matches!(frame.crop, CropResult::Resize(_))
+        })
 }
 
 fn select_layout(

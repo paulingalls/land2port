@@ -24,12 +24,12 @@ fn a_split_starts_mid_shot_only_when_it_lasts() {
                 cut: i == 80,
                 ..Frame::default()
             };
-            // Shorter than the look-ahead: 10..17 and 76..80. Lasting: 30..60, with a gap.
-            if matches!(i, 10..17 | 30..44 | 49..60 | 76..80) {
+            // Shorter than the look-ahead: 10..17 and 76..80. Lasting: 30..60, with gaps.
+            if i != 35 && matches!(i, 10..17 | 30..44 | 49..60 | 76..80) {
                 frame.faces.push(face(236., 100., 34., 0.95));
             }
             // A third face changes the split partway through.
-            if matches!(i, 13..17) {
+            if matches!(i, 13..17 | 32..35) {
                 frame.faces.push(face(290., 100., 34., 0.95));
             }
             frame
