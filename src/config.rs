@@ -1,4 +1,5 @@
 use crate::cli::Args;
+use crate::followed_faces::continuation_limit;
 use anyhow::Result;
 use usls::{Config, NAMES_COCO_80, Task};
 
@@ -59,6 +60,13 @@ pub fn build_config(args: &Args) -> Result<Config> {
         config = config
             .with_model_dimension_overrides(&[("batch", 1), ("height", 640), ("width", 640)])
             .with_model_coreml_model_format(1);
+    }
+
+    if let Some(limit) = continuation_limit(args)
+        && config.class_confs().iter().any(|&floor| floor > limit)
+    {
+        let floors: Vec<_> = config.class_confs().iter().map(|&floor| floor.min(limit)).collect();
+        config = config.with_class_confs(&floors);
     }
 
     if model_path.is_empty() {
