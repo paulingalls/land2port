@@ -218,7 +218,9 @@ opens centred, and text graphics can still use the full frame.
 - A qualifying shot is letterboxed from its cut through its end, including
   subtitle gaps and late arrivals, even with a selected subject. A stretch of
   more than 15 seconds without subtitles inside a shot gets ordinary framing,
-  because wipes and dissolves join separate shots without a cut. A two-line
+  because wipes and dissolves join separate shots without a cut. A plain shot of
+  under a second between two qualifying shots stays letterboxed, so a blurred
+  transition does not flash. A two-line
   position that no shot in the clip holds for about two seconds stays cropped
   when a subject is present. Successive subtitles can hold the same position.
   For other sources the converter prints a skip message and continues with

@@ -219,6 +219,20 @@ fn a_shot_shorter_than_the_sampling_interval_is_read_at_its_cut() {
 }
 
 #[test]
+fn a_plain_shot_under_a_second_between_subtitled_shots_does_not_flash() {
+    check_shots(
+        &[
+            ("brief opening", false, &[vec![]]),
+            ("subtitles", true, &[pair(0.65), pair(0.65), pair(0.65)]),
+            ("blurred transition", true, &[vec![]]),
+            ("more subtitles", true, &[pair(0.65)]),
+            ("brief ending", false, &[vec![]]),
+        ],
+        Some(&[0., 0.5, 1.5, 2.5, 3., 3.5, 4.]),
+    );
+}
+
+#[test]
 fn a_long_stretch_without_subtitles_is_cropped_inside_one_shot() {
     // Wipes and dissolves join separate shots without a cut.
     let plain = |samples: usize| vec![vec![]; samples];

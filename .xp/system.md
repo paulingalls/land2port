@@ -27,7 +27,8 @@ about once per source second. A centred pair with staggered left edges must hold
 for three consecutive samples (about two seconds). A single line, or
 both lines of a pair, can match confirmed positions in one sample anywhere in the clip. Confirmed shots letterbox from
 cut to end, including late arrivals and gaps of up to 15 seconds. A longer gap
-gets ordinary framing. Other sources skip the scan with
+gets ordinary framing. A plain shot of under a second between two letterboxed
+ones is letterboxed too. Other sources skip the scan with
 a message. `--prioritize-text` disables it. On 15 real clips with CoreML,
 `subtitle_scan` took 5% to 18% of the conversion, mostly decoding.
 The sink records caption placement changes on that clock using the seam reported

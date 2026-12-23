@@ -15,6 +15,9 @@ const CENTRED: f32 = 0.012;
 // without subtitles gets ordinary framing. OCR can miss lines for 11 seconds in
 // shots that are subtitled throughout.
 const LONGEST_GAP: f64 = 15.;
+// A blurred transition can count as a shot of a frame or two. Cropping it
+// between subtitled shots would flash.
+const SHORTEST_GAP: f64 = 1.;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Centre(pub(crate) f32, pub(crate) f32);
@@ -192,6 +195,7 @@ impl Scan {
                 .any(|pair| anchored(pair.0) && anchored(pair.1))
         };
         let mut spans: Vec<Range<usize>> = Vec::new();
+        let (mut whole_until, mut whole_until_time) = (0, f64::NEG_INFINITY);
         for (index, shot) in self.shots.iter().enumerate() {
             let (end, end_time) = self
                 .shots
@@ -207,6 +211,8 @@ impl Scan {
                 let start = if sample.time - settled_time > LONGEST_GAP {
                     // The line can appear at any time after the sample before it.
                     shot.samples[index - 1].frame
+                } else if !found && shot.time - whole_until_time < SHORTEST_GAP {
+                    whole_until
                 } else {
                     settled
                 };
@@ -219,6 +225,7 @@ impl Scan {
             }
             if found && end_time - settled_time <= LONGEST_GAP {
                 spans.push(settled..end);
+                (whole_until, whole_until_time) = (end, end_time);
             }
         }
         ShotLayouts {
