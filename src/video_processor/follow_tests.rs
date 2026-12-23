@@ -36,11 +36,22 @@ fn render<T>(
     frames: &[Frame],
     measure: impl FnMut(Picture<'_>) -> T,
 ) -> (Vec<T>, Vec<usize>, Vec<Selection>) {
+    render_sized(SOURCE, processor, window, flags, frames, measure)
+}
+
+fn render_sized<T>(
+    source: (u32, u32),
+    processor: impl VideoProcessor,
+    window: usize,
+    flags: &[&str],
+    frames: &[Frame],
+    measure: impl FnMut(Picture<'_>) -> T,
+) -> (Vec<T>, Vec<usize>, Vec<Selection>) {
     let mut calls = Vec::new();
     let mut selected = Vec::new();
     let pictures = render_sequence(
         processor,
-        SOURCE,
+        source,
         RATE,
         window,
         flags,
@@ -57,14 +68,14 @@ fn render<T>(
                 let image = if scenario.marks.is_empty() {
                     input.frame.image
                 } else {
-                    usls::Image::from(image::RgbImage::from_fn(SOURCE.0, SOURCE.1, |x, y| {
+                    usls::Image::from(image::RgbImage::from_fn(source.0, source.1, |x, y| {
                         let luma = scenario
                             .marks
                             .iter()
                             .find(|&&(cx, cy, _)| {
                                 (x as f32 - cx).abs() < 6. && (y as f32 - cy).abs() < 6.
                             })
-                            .map_or(24 + (192 * x / SOURCE.0) as u8, |&(_, _, luma)| luma);
+                            .map_or(24 + (192 * x / source.0) as u8, |&(_, _, luma)| luma);
                         image::Rgb([luma; 3])
                     }))
                 };
@@ -249,11 +260,14 @@ fn joint_inference_is_demanded_once_and_cannot_carry_identity_across_a_cut() {
 }
 
 #[test]
-fn immediate_split_panes_move_and_keep_their_own_subject() {
+fn split_panes_move_and_keep_their_own_subject() {
+    // A 16:9 split has less vertical room than the smoothing tolerance, so its
+    // panes hold still even for visible faces. A 4:3 source leaves room to move.
+    const SOURCE: (u32, u32) = (320, 240);
     let frames: Vec<_> = (0..56)
         .map(|i| {
             let travel = (i as f32 - 12.).clamp(0., 19.) * 4.5;
-            let (top, bottom) = (90. - travel, 90. + travel);
+            let (top, bottom) = (120. - travel, 120. + travel);
             let mut frame = Frame {
                 marks: vec![(65., top, 255), (242., bottom, 2)],
                 ..Frame::default()
@@ -270,27 +284,33 @@ fn immediate_split_panes_move_and_keep_their_own_subject() {
         })
         .collect();
     let measure = |p: Picture<'_>| {
-        let top = (0..160)
-            .filter(|&y| p.row(y)[64..82].iter().any(|&v| v > 235))
+        let width = p.row(0).len();
+        let pane = width * 8 / 9;
+        let columns = width / 3..width * 3 / 5;
+        let top = (0..pane)
+            .filter(|&y| p.row(y)[columns.clone()].iter().any(|&v| v > 235))
             .count();
-        let bottom = (160..320)
-            .filter(|&y| p.row(y)[82..102].iter().any(|&v| v < 12))
+        let bottom = (pane..2 * pane)
+            .filter(|&y| p.row(y)[columns.clone()].iter().any(|&v| v < 12))
             .count();
         (top, bottom)
     };
-    let (pictures, _, _) = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &["--use-stack-crop"],
-        &frames,
-        measure,
-    );
-    for index in [0, 46, 55] {
-        let (top, bottom) = pictures[index];
-        assert!(
-            top >= 6 && bottom >= 6,
-            "frame {index}: {top} top rows, {bottom} bottom rows"
-        );
+    let flags = &["--use-stack-crop"];
+    let history = HistorySmoothingVideoProcessor::new();
+    let simple = SimpleSmoothingVideoProcessor::new();
+    let immediate = SimpleSmoothingVideoProcessor::new();
+    for (mode, (pictures, _, _)) in [
+        ("history", render_sized(SOURCE, history, WINDOW, flags, &frames, measure)),
+        ("simple", render_sized(SOURCE, simple, WINDOW, flags, &frames, measure)),
+        ("zero", render_sized(SOURCE, immediate, 0, flags, &frames, measure)),
+    ] {
+        for index in [0, 46, 55] {
+            let (top, bottom) = pictures[index];
+            assert!(
+                top >= 6 && bottom >= 6,
+                "{mode} frame {index}: {top} top rows, {bottom} bottom rows"
+            );
+        }
     }
 }
 
