@@ -109,7 +109,8 @@ cargo run --release -- \
 
 #### Object Detection
 - `--object <TYPE>`: Object type to detect - `face`, `head`, `sports ball`, `frisbee`, `person`, `car`, `motorcycle`, `truck`, or `boat` (default: `face`)
-- `--object-prob-threshold <FLOAT>`: Threshold where object gets included in crop logic (default: `0.75`)
+- `--object-prob-threshold <FLOAT>`: Minimum confidence for new subjects (default: `0.75`). A matching face in the same shot can continue at two thirds of this threshold.
+- `--no-follow`: Disable face continuation and apply the full confidence threshold on every frame.
 - `--min-area-ratio <FLOAT>`: Drop detections smaller than this fraction of the *largest* detection's area, so incidental objects (e.g. faces printed on a book cover or poster, or distant bystanders) don't inflate the object count and split the real subject across a stacked crop. The default `0.05` keeps anything down to ~1/5 the dominant object's linear size; a genuine co-subject at similar distance is always kept. Set to `0` to disable. `sports ball` objects are exempt. (default: `0.05`)
 
 #### Model Configuration
@@ -142,7 +143,13 @@ cargo run --release -- \
 ## How It Works
 
 ### 1. Object Detection
-The tool uses selected YOLO models to detect objects in each video frame. It filters detections by confidence threshold to ensure accuracy.
+The tool uses YOLO to detect objects in each video frame. A new face must meet the
+full confidence threshold. A face that matches an earlier accepted face in the
+same shot can continue at two thirds of that threshold. If it disappears, it can
+still qualify at the lower threshold when it returns within 0.25 seconds of its
+last detection, measured on the source timeline. A cut clears those matches.
+With `--no-follow` or an object type other than `face`, each frame uses the full
+threshold.
 Use the `--object` param to select which type of object to detect. Current options:
 - **face**: Detects faces
 - **head**: Detects heads
