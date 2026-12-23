@@ -480,5 +480,5 @@ fn a_bystander_cannot_slow_the_pan_until_it_loses_the_subject() {
         .windows(2)
         .map(|pair| (pair[1] - pair[0]).abs())
         .fold(0., f32::max);
-    assert!(step < 20., "camera moved {step} pixels in one frame");
+    assert!(step < 10., "camera moved {step} pixels in one frame");
 }
