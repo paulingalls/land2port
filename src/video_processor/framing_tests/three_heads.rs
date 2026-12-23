@@ -46,9 +46,11 @@ impl Layout {
 #[derive(Clone, Copy)]
 struct Frame {
     centres: [f32; 3],
+    rows: [f32; 3],
     widths: [f32; 3],
     heights: [f32; 3],
     visible: [bool; 3],
+    shown_twice: Option<usize>,
     cut: bool,
     layout: Option<Layout>,
 }
@@ -56,9 +58,11 @@ struct Frame {
 fn frame(centres: [f32; 3], widths: [f32; 3], layout: Layout) -> Frame {
     Frame {
         centres,
+        rows: [54.; 3],
         widths,
         heights: [10.; 3],
         visible: [true; 3],
+        shown_twice: None,
         cut: false,
         layout: Some(layout),
     }
@@ -97,7 +101,7 @@ fn render(processor: impl VideoProcessor, window: usize, scale: u32, frames: &[F
                     .map(|i| {
                         Hbb::from_cxcywh(
                             fixture.centres[i] * scale,
-                            54. * scale,
+                            fixture.rows[i] * scale,
                             fixture.widths[i] * scale,
                             fixture.heights[i] * scale,
                         )
@@ -106,13 +110,12 @@ fn render(processor: impl VideoProcessor, window: usize, scale: u32, frames: &[F
                 ready.frame.image = usls::Image::from(RgbImage::from_fn(width, height, |x, y| {
                     // The background ramp resets at each pane boundary.
                     let mut value = 20 + (100 * y / height) as u8;
-                    if (y as f32 / scale - 54.).abs() < 7. {
-                        for (i, &luma) in LUMA.iter().enumerate() {
-                            if (x as f32 / scale - fixture.centres[i]).abs()
+                    for (i, &luma) in LUMA.iter().enumerate() {
+                        if (y as f32 / scale - fixture.rows[i]).abs() < 7.
+                            && (x as f32 / scale - fixture.centres[i]).abs()
                                 < fixture.widths[i] / 2. - 1.
-                            {
-                                value = luma;
-                            }
+                        {
+                            value = luma;
                         }
                     }
                     Rgb([value; 3])
@@ -173,7 +176,8 @@ fn assert_layout(
             let source_marker_width = frame.widths[face] - 2.;
             let scale = width as f32 / 192.;
             let expected = source_marker_width * height as f32 / layout.pane_width(pane);
-            let assigned = (face < layout.top_count()) == (pane == 0);
+            let assigned = (face < layout.top_count()) == (pane == 0)
+                || frame.shown_twice == Some(face);
             let tolerance = if assigned { 5. } else { 4. } * scale;
             let whole = extent as f32 >= expected - tolerance;
             assert_eq!(
@@ -186,7 +190,8 @@ fn assert_layout(
 
 #[test]
 fn size_ratio_changes_keep_the_arrangement() {
-    let small = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
+    // Halves show each face once here, so only memory keeps the unequal split.
+    let small = frame([30., 78., 163.], [12., 16., 10.], Layout::SingleLeft);
     let large = Frame {
         widths: [12., 32., 10.],
         ..small
@@ -281,6 +286,44 @@ fn arrangement_changes_when_people_no_longer_fit() {
     let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
     let after = frame([22., 65., 185.], [12., 32., 10.], Layout::SingleRight);
     check(1, &[vec![before; 10], vec![after; 10]].concat());
+
+    let neither_fits = Frame {
+        heights: [1., 8., 8.],
+        ..frame([40., 125., 170.], [80., 10., 10.], Layout::Halves(1))
+    };
+    check(1, &[vec![before; 10], vec![neither_fits; 10]].concat());
+}
+
+#[test]
+fn held_halves_give_way_when_they_repeat_or_cut_a_face() {
+    let halves = frame([30., 68., 163.], [12., 16., 10.], Layout::Halves(2));
+    let repeated = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
+    let cut_off = frame([8., 94., 186.], [12., 20., 10.], Layout::SingleLeft);
+    for after in [repeated, cut_off] {
+        check(1, &[vec![halves; 10], vec![after; 10]].concat());
+    }
+}
+
+#[test]
+fn held_unequal_split_changes_when_only_the_other_shows_each_face_once() {
+    let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
+    let after = frame([66., 96., 163.], [14., 12., 10.], Layout::SingleRight);
+    check(1, &[vec![before; 10], vec![after; 10]].concat());
+
+    let both_repeat = Frame {
+        shown_twice: Some(0),
+        ..frame([60., 102., 132.], [12., 12., 10.], Layout::SingleLeft)
+    };
+    check(1, &[vec![before; 10], vec![both_repeat; 10]].concat());
+}
+
+#[test]
+fn a_pair_too_far_apart_vertically_does_not_share_a_pane() {
+    let apart = Frame {
+        rows: [10., 10., 98.],
+        ..frame([40., 90., 152.], [12., 16., 10.], Layout::SingleRight)
+    };
+    check(1, &[apart; 10]);
 }
 
 #[test]
