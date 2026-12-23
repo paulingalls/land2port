@@ -1,5 +1,6 @@
 use crate::cli::Args;
 use crate::video_processor_utils::extract_objects_above_threshold;
+use anyhow::Result;
 use usls::{Hbb, Y};
 use video_rs::ffmpeg::Rational;
 
@@ -11,9 +12,72 @@ struct Track {
     last: Hbb,
     pts: i64,
     previous: Option<(Hbb, i64)>,
+    head: Option<HeadSupport>,
+}
+
+struct HeadSupport {
+    observed: Hbb,
+    offset: (f32, f32),
+    size: (f32, f32),
+}
+
+fn comparable_size(a: &Hbb, b: &Hbb) -> bool {
+    a.width().max(b.width()) <= 2. * a.width().min(b.width())
+        && a.height().max(b.height()) <= 2. * a.height().min(b.height())
+}
+
+fn head_distance(head: &Hbb, (x, y): (f32, f32)) -> Option<f32> {
+    let dx = (x - head.cx()) / head.width();
+    let dy = (y - head.cy()) / head.height();
+    (dx.abs() <= 0.5 && dy.abs() <= 0.5).then_some(dx * dx + dy * dy)
 }
 
 impl Track {
+    fn observe(last: Hbb, pts: i64, previous: Option<Track>, head: Option<HeadSupport>) -> Self {
+        Self {
+            last,
+            pts,
+            previous: previous.map(|track| (track.last, track.pts)),
+            head,
+        }
+    }
+
+    fn with_head(mut self, observed: Hbb, pts: i64) -> Self {
+        let (offset, size) = if let Some(support) = self.head.take() {
+            (support.offset, support.size)
+        } else {
+            let (x, y) = self.expected_center(pts);
+            (
+                (
+                    (x - observed.cx()) / observed.width(),
+                    (y - observed.cy()) / observed.height(),
+                ),
+                (
+                    self.last.width() / observed.width(),
+                    self.last.height() / observed.height(),
+                ),
+            )
+        };
+        // Preserve the face's relative geometry so layout size rules and face
+        // reacquisition use the same box, even as the head changes scale.
+        let last = self.last.clone().with_cxcywh(
+            observed.cx() + offset.0 * observed.width(),
+            observed.cy() + offset.1 * observed.height(),
+            size.0 * observed.width(),
+            size.1 * observed.height(),
+        );
+        Self::observe(
+            last,
+            pts,
+            Some(self),
+            Some(HeadSupport {
+                observed,
+                offset,
+                size,
+            }),
+        )
+    }
+
     fn expected_center(&self, pts: i64) -> (f32, f32) {
         // The source time base cancels in the ratio of elapsed intervals.
         let (mut x, mut y) = (self.last.cx(), self.last.cy());
@@ -28,9 +92,7 @@ impl Track {
     fn distance(&self, observed: &Hbb, pts: i64) -> Option<f32> {
         let width = self.last.width().max(observed.width());
         let height = self.last.height().max(observed.height());
-        if width > 2. * self.last.width().min(observed.width())
-            || height > 2. * self.last.height().min(observed.height())
-        {
+        if !comparable_size(&self.last, observed) {
             return None;
         }
 
@@ -58,16 +120,23 @@ impl FollowedFaces {
         }
     }
 
-    pub(crate) fn select(&mut self, detection: &Y, args: &Args, pts: i64, cut: bool) -> Vec<Hbb> {
+    pub(crate) fn select(
+        &mut self,
+        detection: &Y,
+        args: &Args,
+        pts: i64,
+        cut: bool,
+        heads: Option<impl FnOnce() -> Result<Vec<Hbb>>>,
+    ) -> Result<Vec<Hbb>> {
         let Some(limit) = continuation_limit(args) else {
-            return extract_objects_above_threshold(
+            return Ok(extract_objects_above_threshold(
                 detection,
                 &args.object,
                 args.object_prob_threshold,
             )
             .into_iter()
             .cloned()
-            .collect();
+            .collect());
         };
 
         if cut {
@@ -98,35 +167,95 @@ impl FollowedFaces {
                 }
             }
         }
-        matches.sort_unstable_by(|a, b| {
-            a.0.cmp(&b.0)
-                .then(a.1.total_cmp(&b.1))
-                .then(a.2.cmp(&b.2))
-                .then(a.3.cmp(&b.3))
-        });
+        sort_matches(&mut matches);
 
         let mut previous: Vec<_> = (0..candidates.len()).map(|_| None).collect();
         for (_, _, index, id) in matches {
             if previous[index].is_none()
                 && let Some(track) = self.tracks[id].take()
             {
-                previous[index] = Some((track.last, track.pts));
+                previous[index] = Some(track);
                 admitted[index] = true;
             }
         }
 
+        let faces: Vec<_> = candidates
+            .into_iter()
+            .zip(admitted)
+            .zip(previous)
+            .filter(|((_, admitted), _)| *admitted)
+            .map(|((face, _), previous)| Track::observe(face.clone(), pts, previous, None))
+            .collect();
+        let mut objects: Vec<_> = faces.iter().map(|track| track.last.clone()).collect();
+        if let Some(heads) = heads
+            && self.tracks.iter().any(Option::is_some)
+        {
+            self.complete_with_heads(heads()?, &mut objects, pts);
+        }
         self.tracks.retain(Option::is_some);
-        let mut objects = Vec::new();
-        for ((face, admitted), previous) in candidates.into_iter().zip(admitted).zip(previous) {
-            if admitted {
-                self.tracks.push(Some(Track {
-                    last: face.clone(),
-                    pts,
-                    previous,
-                }));
-                objects.push(face.clone());
+        self.tracks.extend(faces.into_iter().map(Some));
+        Ok(objects)
+    }
+
+    fn complete_with_heads(&mut self, heads: Vec<Hbb>, objects: &mut Vec<Hbb>, pts: i64) {
+        let mut matches = Vec::new();
+        for (index, head) in heads.iter().enumerate() {
+            for (id, face) in objects.iter().enumerate() {
+                if let Some(distance) = head_distance(head, (face.cx(), face.cy())) {
+                    matches.push((false, distance, index, id));
+                }
+            }
+            for (id, track) in self.tracks.iter().enumerate() {
+                let Some(track) = track else { continue };
+                if track
+                    .head
+                    .as_ref()
+                    .is_none_or(|last| comparable_size(&last.observed, head))
+                    && let Some(distance) = head_distance(head, track.expected_center(pts))
+                {
+                    matches.push((true, distance, index, id));
+                }
             }
         }
-        objects
+        // A visible face has first claim on its own head. Each observation
+        // can support only one subject, even if boxes overlap.
+        sort_matches(&mut matches);
+        let mut reserved = vec![false; objects.len()];
+        let mut updated = vec![false; self.tracks.len()];
+        let mut heads: Vec<_> = heads.into_iter().map(Some).collect();
+        for (lost, _, index, id) in matches {
+            if lost {
+                if !updated[id]
+                    && let Some(head) = heads[index].take()
+                {
+                    self.tracks[id] = self.tracks[id]
+                        .take()
+                        .map(|track| track.with_head(head, pts));
+                    updated[id] = true;
+                }
+            } else if !reserved[id] && heads[index].take().is_some() {
+                reserved[id] = true;
+            }
+        }
+        objects.extend(
+            self.tracks
+                .iter()
+                .zip(updated)
+                .filter_map(|(track, updated)| {
+                    track
+                        .as_ref()
+                        .filter(|_| updated)
+                        .map(|track| track.last.clone())
+                }),
+        );
     }
+}
+
+fn sort_matches(matches: &mut [(bool, f32, usize, usize)]) {
+    matches.sort_unstable_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.total_cmp(&b.1))
+            .then(a.2.cmp(&b.2))
+            .then(a.3.cmp(&b.3))
+    });
 }

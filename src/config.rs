@@ -86,6 +86,29 @@ pub fn build_config(args: &Args) -> Result<Config> {
     Ok(config)
 }
 
+pub(crate) const JOINT_MODEL: &str = "paulingalls/deimv2-wholebody34-n-onnx/model.onnx";
+
+pub(crate) fn joint_model(device: usls::Device) -> Result<Config> {
+    const NAMES: [&str; 34] = [
+        "body", "adult", "child", "male", "female", "wheelchair", "crutches", "head",
+        "front", "right-front", "right-side", "right-back", "back", "left-back", "left-side",
+        "left-front", "face", "eye", "nose", "mouth", "ear", "collarbone", "shoulder",
+        "solar_plexus", "elbow", "wrist", "hand", "hand_left", "hand_right", "abdomen",
+        "hip_joint", "knee", "ankle", "foot",
+    ];
+    Ok(Config::yolo()
+        .with_task(Task::ObjectDetection)
+        .with_model_file(JOINT_MODEL)
+        .with_version(10.0f32.try_into()?)
+        .with_model_device(device)
+        .with_model_num_dry_run(0)
+        .with_resize_mode_type(usls::ResizeModeType::FitExact)
+        .with_model_coreml_model_format(0)
+        .with_class_names(&NAMES)
+        .with_class_confs(&[0.5])
+        .retain_classes(&[7]))
+}
+
 pub(crate) const CLIP_IMAGE_MODEL: &str =
     "Xenova/clip-vit-base-patch32/onnx/vision_model_quantized.onnx";
 
