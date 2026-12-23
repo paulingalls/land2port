@@ -17,9 +17,13 @@ fn a_lone_or_dominant_person_starts_a_pan_after_a_quarter_second() {
                 let x = 78. + (i as f32 - 19.).clamp(0., 19.) * 2.;
                 let mut frame = person(x);
                 if rival || i >= 24 {
-                    let size = if i >= 24 { 36. } else { 17. };
-                    frame.heads.push(head(246., 106., size));
-                    frame.bodies.push(body::person(222., 90., 270., 170.));
+                    if i >= 24 {
+                        frame.heads.push(head(235., 60., 80.));
+                        frame.bodies.push(body::person(150., 15., 320., 180.));
+                    } else {
+                        frame.heads.push(head(246., 106., 17.));
+                        frame.bodies.push(body::person(222., 90., 270., 170.));
+                    }
                 }
                 frame
             })
@@ -33,7 +37,9 @@ fn a_lone_or_dominant_person_starts_a_pan_after_a_quarter_second() {
             measure,
         );
         assert!(selected[..6].iter().all(Vec::is_empty));
-        assert!(selected[6..].iter().all(|frame| frame.len() == 1));
+        for (i, frame) in selected.iter().enumerate().skip(6) {
+            assert_eq!(frame.len(), 1, "frame {i}: {frame:?}");
+        }
         assert_eq!(selected[6], vec![(78., 106.)]);
         assert_eq!(selected[47], vec![(116., 106.)]);
 
