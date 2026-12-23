@@ -185,6 +185,23 @@ fn a_face_holds_the_crop_only_after_a_quarter_second_of_full_confidence() {
 }
 
 #[test]
+fn a_chance_face_beside_a_followed_one_does_not_continue_on_weak_evidence() {
+    let (faces, _) = scored(
+        &["--use-stack-crop"],
+        (1, 60).into(),
+        &[
+            (0, false, &[(65., 0.9)]),
+            (15, false, &[(65., 0.9)]),
+            (20, false, &[(65., 0.9), (250., 0.9)]),
+            (25, false, &[(65., 0.5), (250., 0.5)]),
+        ],
+        false,
+    );
+    assert_eq!(faces[2], vec![65., 250.]);
+    assert_eq!(faces[3], vec![65.]);
+}
+
+#[test]
 fn a_cut_forgets_a_face_at_its_predicted_position() {
     for cut in [false, true] {
         let (faces, pictures) = scored(

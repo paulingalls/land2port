@@ -438,3 +438,25 @@ fn joint_inference_stops_when_a_face_returns_to_its_body() {
     let (_, calls, _) = render_settled(&[0], &[], &frames, |_| ());
     assert_eq!(calls, [0, 2, 3]);
 }
+
+#[test]
+fn a_face_seen_once_is_not_carried_by_a_head_or_body() {
+    let support = [
+        Frame {
+            heads: vec![head(100., 80., 28.)],
+            ..Frame::default()
+        },
+        Frame {
+            bodies: vec![person(66., 60., 134., 173.)],
+            ..Frame::default()
+        },
+    ];
+    for frame in support {
+        let mut frames = vec![frame; 4];
+        frames[0].faces = vec![face(100., 80., 24., 0.95)];
+        let simple = SimpleSmoothingVideoProcessor::new();
+        let (_, _, selected) = render(simple, 0, &[], &frames, |_| ());
+        assert_eq!(selected[0].len(), 1);
+        assert!(selected[1..].iter().all(Vec::is_empty), "{selected:?}");
+    }
+}

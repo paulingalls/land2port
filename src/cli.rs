@@ -43,9 +43,10 @@ pub struct Args {
     #[argh(option, default = "1.0")]
     pub smooth_duration: f32,
 
-    /// minimum confidence for new subjects (default 0.75). A face that
-    /// meets it for a quarter second can continue at two thirds of it, including
-    /// after a gap of up to 0.25 seconds measured from its last detection.
+    /// minimum confidence for new subjects (default 0.75). Once
+    /// a face's detections at this threshold span a quarter second, it can
+    /// continue at two thirds of it, including after a gap of up to 0.25
+    /// seconds measured from its last detection.
     #[argh(option, default = "0.75")]
     pub object_prob_threshold: f32,
 

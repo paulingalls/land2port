@@ -144,8 +144,9 @@ cargo run --release -- \
 
 ### 1. Object Detection
 The tool uses YOLO to detect objects in each video frame. A new face must meet the
-full confidence threshold. Once it has met that threshold for a quarter second of
-source time, the crop follows it through weaker detections in the same shot. A
+full confidence threshold. Once detections at that threshold span a quarter second
+of source time, with no gap longer than that, the crop follows the face through
+weaker detections in the same shot. A
 brief detection in a crowd frames the crop only while it lasts. A followed face
 can continue at two thirds of the threshold. If it disappears, it can still qualify at the lower threshold when it returns within 0.25 seconds of its
 last observation, measured on the source timeline. When a followed face is
@@ -162,8 +163,8 @@ from behind after the same head stands out on every frame for a quarter second
 of source time. The head's centre must be inside a detected body and its area
 must be less than half that body's area. Its head must have at least four times
 the area of every other head, and its body must have at least four times the
-area of any body without a detected head. A face that meets the full threshold
-for a quarter second takes over. From then until the next cut, only faces can start tracks.
+area of any body without a detected head. A face whose detections at the full
+threshold span a quarter second takes over. From then until the next cut, only faces can start tracks.
 The joint model runs on every frame until then, so footage without faces converts
 more slowly: a 20-second 1080p clip with CoreML took 18.5 seconds instead of 8.6.
 `--no-follow` avoids the cost.

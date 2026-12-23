@@ -3,14 +3,14 @@ Bump: minor
 With `--object face`, the crop now stays with a person when their face is lost.
 `--no-follow` turns all of this off and gives 0.5.0 output.
 
-- A face that stays clear for a quarter second is then followed within the shot
+- A face detected clearly over a quarter second is then followed within the shot
   while its confidence dips, down to two thirds of `--object-prob-threshold`. A
   brief detection in a crowd is not followed.
 - When the face is lost, the crop follows that person's head, and their body when
   the head is hidden too. It holds when the match becomes ambiguous.
 - A person seen only from behind is framed after a quarter second if they are
-  alone or much larger than everyone else. The first face that stays clear for a
-  quarter second takes over, and graphics still letterbox with `--keep-text`.
+  alone or much larger than everyone else. The first face detected clearly over
+  a quarter second takes over, and graphics still letterbox with `--keep-text`.
 - When no steady pan can keep everyone in view, the default smoothing picks the
   one that loses them for the fewest frames.
 

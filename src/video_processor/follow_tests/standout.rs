@@ -183,9 +183,11 @@ fn an_uneven_source_clock_confirms_on_the_first_tick_at_or_after_the_quarter_sec
 
 #[test]
 fn a_chance_face_does_not_stop_following_someone_seen_from_behind() {
-    let mut frames = vec![person(83.); 48];
-    for i in [0, 1, 20] {
-        frames[i].faces = vec![face(244., 106., 36., 0.95)];
+    let mut frames: Vec<_> = (0..60)
+        .map(|i| person(83. + (i as f32 - 24.).clamp(0., 24.) * 4.))
+        .collect();
+    for (i, x) in [(0, 244.), (1, 244.), (12, 244.), (20, 112.)] {
+        frames[i].faces = vec![face(x, 106., 36., 0.95)];
     }
     let (cameras, _, selected) = render(
         HistorySmoothingVideoProcessor::new(),
@@ -195,6 +197,7 @@ fn a_chance_face_does_not_stop_following_someone_seen_from_behind() {
         |p| p.camera(SOURCE.0),
     );
     assert_eq!(selected[1], vec![(244., 106.)]);
-    assert!(selected[8..].iter().all(|frame| frame == &[(83., 106.)]));
-    assert!((cameras[47] - 83.).abs() < 10., "{cameras:?}");
+    assert!(selected[8..25].iter().all(|frame| frame == &[(83., 106.)]));
+    assert_eq!(selected[59], vec![(179., 106.)]);
+    assert!((cameras[59] - 179.).abs() < 10., "{cameras:?}");
 }

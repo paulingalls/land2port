@@ -63,8 +63,12 @@ impl Track {
         }
     }
 
+    fn started_from_behind(&self) -> bool {
+        self.last.name() == Some("head")
+    }
+
     // One confident frame can be a chance face in a crowd. Only a face that
-    // stays confident may later hold the crop on weaker evidence.
+    // keeps returning at full confidence may later hold the crop on weaker evidence.
     fn confirm(mut self, confirmation_ticks: i64) -> Self {
         let since = *self.strong_since.get_or_insert(self.pts);
         self.established |= self.pts - since >= confirmation_ticks;
@@ -222,7 +226,9 @@ impl FollowedFaces {
             .collect();
         for (index, face) in candidates.iter().enumerate() {
             for (id, track) in self.tracks.iter().flatten().enumerate() {
-                if (admitted[index] || track.established)
+                // Someone followed from behind may have a stranger's face beside them.
+                if !track.started_from_behind()
+                    && (admitted[index] || track.established)
                     && let Some(distance) = track.distance(face, pts)
                 {
                     // A strong observation gets first claim even when a faint
@@ -265,7 +271,7 @@ impl FollowedFaces {
                 self.tracks.retain(|track| {
                     track
                         .as_ref()
-                        .is_some_and(|track| track.last.name() != Some("head"))
+                        .is_some_and(|track| !track.started_from_behind())
                 });
             }
             self.face_seen = true;
