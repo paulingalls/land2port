@@ -7,6 +7,7 @@ use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
 use crate::{inference, metrics};
 use crate::still_faces::{DetectedFrame, StillFaces};
+use crate::subtitles::{self, ShotLayouts};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
 use crate::video_source::VideoSource;
@@ -112,8 +113,18 @@ fn observe_text(model: &mut usls::Runtime<DB>, image: &usls::Image, args: &Args)
     Ok((text_area_passes, Some(text)))
 }
 
+fn apply_subtitle_layout(ready: &mut GraphicFrame, layouts: &mut ShotLayouts) -> Result<()> {
+    ready.is_graphic |= layouts.letterbox()?;
+    Ok(())
+}
+
 pub trait VideoProcessor {
     fn process_video(&mut self, args: &Args, processed_video: &str) -> Result<ProcessedVideo> {
+        let mut subtitle_layouts = if graphics::enabled(args) {
+            subtitles::scan(args)?
+        } else {
+            None
+        };
         let config = config::build_config(args)?;
         let mut model = YOLO::new(config.commit()?)?;
 
@@ -161,7 +172,10 @@ pub trait VideoProcessor {
                 .show_name(false),
         );
 
-        let mut render = |ready: GraphicFrame, viewer: &mut VideoSink| -> Result<()> {
+        let mut render = |mut ready: GraphicFrame, viewer: &mut VideoSink| -> Result<()> {
+            if let Some(layouts) = &mut subtitle_layouts {
+                apply_subtitle_layout(&mut ready, layouts)?;
+            }
             let frame = &ready.frame;
             let image = &frame.image;
             let objects = ready.crop_objects(args);
@@ -339,3 +353,6 @@ mod framing_tests;
 
 #[cfg(test)]
 mod departure_tests;
+
+#[cfg(test)]
+mod subtitle_tests;

@@ -22,6 +22,16 @@ three-face stack arrangement through detection loss and resets it at cuts
 → a smoother picks the crop → `image::create_cropped_image` renders →
 `video_sink` encodes on its own thread and pairs each frame with its queued time.
 `--prioritize-text` bypasses CLIP and uses the per-frame OCR area rule.
+Before conversion, effective `--keep-text` scans local regular files for burned-in
+subtitles. `subtitles` uses source cuts and OCR of the lower 40% at each cut and
+about once per source second. A centred pair with staggered left edges must hold
+for three consecutive samples (about two seconds). A single line, or
+both lines of a pair, can match confirmed positions in one sample anywhere in the clip. Confirmed shots letterbox from
+cut to end, including late arrivals and gaps of up to 15 seconds. A longer gap
+gets ordinary framing. A plain shot of under a second between two letterboxed
+ones is letterboxed too. Other sources skip the scan with
+a message. `--prioritize-text` disables it. On 15 real clips with CoreML,
+`subtitle_scan` took 5% to 18% of the conversion, mostly decoding.
 The sink records caption placement changes on that clock using the seam reported
 by the renderer. `caption_layout` splits converted ASS cues at those changes.
 With either caption flag, `main.rs` extracts aligned audio, burns in captions
@@ -56,6 +66,7 @@ names. A machine without the folder can still run every hook.
 - `src/video_processor.rs`: main loop and the trait both smoothers implement
 - `src/history_smoothing_video_processor.rs` (default), `src/simple_smoothing_video_processor.rs`
 - `src/graphics.rs`: CLIP scoring and bounded shot confirmation
+- `src/subtitles.rs`: OCR prepass and burned-in subtitle shot decisions
 - `src/crop.rs`: layout choice by subject count
 - `src/image.rs`: cut detection and rendering, including the stack seam
 - `src/video_source.rs`, `src/video_sink.rs`: timing in and out

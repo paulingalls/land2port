@@ -73,7 +73,15 @@ pub struct Args {
     #[argh(switch)]
     pub use_simple_smoothing: bool,
 
-    /// letterbox confirmed text graphics in shots without selected subjects using CLIP ViT-B/32
+    /// letterbox confirmed graphics without subjects and whole shots with burned-in
+    /// subtitles. Before converting local regular files, sample low text about
+    /// once per second and at cuts. A centred pair with different left edges
+    /// must hold for three samples (about two seconds), or a line or pair must
+    /// match a confirmed pair's position anywhere in the clip. Over 15 seconds
+    /// without subtitles gets ordinary framing. A plain shot of under a second
+    /// between two letterboxed ones is letterboxed too. Other sources
+    /// skip the subtitle scan, which usually takes about a tenth of the
+    /// conversion. --prioritize-text overrides this mode.
     #[argh(switch)]
     pub keep_text: bool,
 
