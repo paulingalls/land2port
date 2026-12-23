@@ -2,9 +2,11 @@ use crate::caption_layout::CaptionLayout;
 use crate::cli::Args;
 use crate::config;
 use crate::crop;
+use crate::followed_faces::FollowedFaces;
 use crate::graphics::{self, GraphicFrame, GraphicShot, Graphics};
 use crate::history::{ResolvedTarget, ShotTarget};
 use crate::image::CutDetector;
+use crate::joint_model::JointModel;
 use crate::{inference, metrics};
 use crate::still_faces::{DetectedFrame, StillFaces};
 use crate::subtitles::{self, ShotLayouts};
@@ -20,18 +22,18 @@ use usls::{
 };
 
 impl DetectedFrame {
-    fn new(image: usls::Image, detection: usls::Y, is_cut: bool, args: &Args) -> Self {
-        let objects = video_processor_utils::extract_objects_above_threshold(
-            &detection,
-            &args.object,
-            args.object_prob_threshold,
-        );
-        Self {
-            image,
-            objects: objects.into_iter().cloned().collect(),
-            detection,
-            is_cut,
-        }
+    fn new(
+        image: usls::Image,
+        detection: usls::Y,
+        is_cut: bool,
+        args: &Args,
+        followed: &mut FollowedFaces,
+        pts: i64,
+        joint: Option<impl FnOnce(&usls::Image) -> Result<Vec<usls::Hbb>>>,
+    ) -> Result<Self> {
+        let source = &image;
+        let objects = followed.select(&detection, args, pts, is_cut, joint.map(|detect| move || detect(source)))?;
+        Ok(Self { image, objects, detection, is_cut })
     }
 
     pub(crate) fn crop_objects(&self, args: &Args) -> Vec<&usls::Hbb> {
@@ -120,6 +122,7 @@ fn apply_subtitle_layout(ready: &mut GraphicFrame, layouts: &mut ShotLayouts) ->
 
 pub trait VideoProcessor {
     fn process_video(&mut self, args: &Args, processed_video: &str) -> Result<ProcessedVideo> {
+        let mut joint = JointModel::load(args)?;
         let mut subtitle_layouts = if graphics::enabled(args) {
             subtitles::scan(args)?
         } else {
@@ -147,6 +150,7 @@ pub trait VideoProcessor {
 
         let timing = SmoothingTiming { window: smooth_duration_frames, frame_rate };
         let mut graphics = classifier.map(|classifier| (GraphicShot::new(frame_rate), classifier));
+        let mut followed = FollowedFaces::new(source.time_base);
         let mut still_faces = StillFaces::new(frame_rate);
         let mut cut_detector = CutDetector::new(args.cut_similarity, args.cut_start);
         let mut target = ShotTarget::default();
@@ -198,7 +202,7 @@ pub trait VideoProcessor {
 
         let mut deliver = |frame: DetectedFrame, viewer: &mut VideoSink| -> Result<()> {
             let (text_area_passes, text) = if args.prioritize_text
-                || (graphics.is_some() && frame.crop_objects(args).is_empty())
+                || (graphics.is_some() && !graphics::has_subject(&frame, args))
             {
                 observe_text(&mut text_model, &frame.image, args)?
             } else {
@@ -228,16 +232,19 @@ pub trait VideoProcessor {
                 break;
             }
 
-            viewer.queue_times(batch.times);
+            viewer.queue_times(batch.times.clone());
             let detections = metrics::time("detect", || inference::run(|| model.forward(&images)))?;
 
             anyhow::ensure!(
                 images.len() == detections.len(),
                 "detector returned a different number of results than input frames"
             );
-            for (image, detection) in images.into_iter().zip(detections) {
+            for (index, (image, detection)) in images.into_iter().zip(detections).enumerate() {
                 let is_cut = cut_detector.is_cut(&image)?;
-                let frame = DetectedFrame::new(image, detection, is_cut, args);
+                let frame = DetectedFrame::new(
+                    image, detection, is_cut, args, &mut followed, batch.times[index].pts,
+                    joint.as_mut().map(|model| move |image: &usls::Image| model.detect(image)),
+                )?;
                 if args.object == "face" {
                     for ready in still_faces.push(frame, args) {
                         deliver(ready, &mut viewer)?;
@@ -316,6 +323,7 @@ mod tests {
     fn a_stationary_poster_cannot_set_the_size_threshold_for_a_moving_face() {
         let args = Args::from_args(&["land2port"], &["--use-stack-crop"]).unwrap();
         let mut tracker = StillFaces::new(2.);
+        let mut followed = FollowedFaces::new((1, 2).into());
         let mut count = 0;
         for i in 0..6 {
             let image = usls::Image::from(RgbImage::from_fn(640, 360, |x, _| {
@@ -330,7 +338,7 @@ mod tests {
                     .hbbs
                     .push(face.with_name("face").with_confidence(0.95));
             }
-            let frame = DetectedFrame::new(image, detection, false, &args);
+            let frame = DetectedFrame::new(image, detection, false, &args, &mut followed, i64::from(i), Some(|_: &usls::Image| Ok(Vec::new()))).unwrap();
             for ready in tracker.push(frame, &args) {
                 let objects = ready.crop_objects(&args);
                 assert_eq!(objects.len(), 1);
@@ -356,3 +364,9 @@ mod departure_tests;
 
 #[cfg(test)]
 mod subtitle_tests;
+
+#[cfg(test)]
+mod followed_face_tests;
+
+#[cfg(test)]
+mod follow_tests;

@@ -1,5 +1,6 @@
 use crate::cli::Args;
 use crate::crop::{self, CropArea, CropResult};
+use crate::followed_faces;
 use crate::history::{CropHistory, FrameData, ResolvedTarget};
 use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
@@ -42,18 +43,19 @@ impl Pan {
         self.start + fraction * (self.target.x - self.start)
     }
 
-    fn contains<'a>(&self, frames: impl Iterator<Item = (usize, &'a FrameData)>) -> bool {
+    /// Counts frames where the pan leaves out a subject that the target crop shows.
+    fn misses<'a>(&self, frames: impl Iterator<Item = (usize, &'a FrameData)>) -> usize {
         frames
             .filter_map(|(i, frame)| Some((i, frame, frame.counted.as_ref()?)))
-            .all(|(i, frame, target)| {
+            .filter(|(i, frame, target)| {
                 let x = self.x_at(i + 1);
                 frame
                     .centres
                     .iter()
-                    .copied()
-                    .filter(|&centre| (target.x..=target.x + target.width).contains(&centre))
-                    .all(|centre| (x..=x + self.target.width).contains(&centre))
+                    .filter(|&centre| (target.x..=target.x + target.width).contains(centre))
+                    .any(|centre| !(x..=x + self.target.width).contains(centre))
             })
+            .count()
     }
 }
 
@@ -62,7 +64,8 @@ impl HistorySmoothingVideoProcessor {
         Self::default()
     }
 
-    fn start_pan(&self, camera: &CropArea, timing: SmoothingTiming, threshold: f32) -> Option<Pan> {
+    fn start_pan(&self, camera: &CropArea, timing: SmoothingTiming, args: &Args) -> Option<Pan> {
+        let threshold = args.smooth_percentage;
         let frames = &self.history;
         let single_run = || {
             frames.iter().enumerate().take_while(|(i, frame)| {
@@ -96,10 +99,21 @@ impl HistorySmoothingVideoProcessor {
             .rev()
             .filter(|(_, target)| (target.x - camera.x).signum() == (last.x - camera.x).signum())
             .map(|(interval, target)| Pan::new(camera, target, interval.max(minimum)))
-            .find(|pan| pan.contains(single_run().take(pan.intervals)))
+            .find(|pan| pan.misses(single_run().take(pan.intervals)) == 0)
             .or_else(|| {
+                let longest = last_interval.max(single_run().count()).max(minimum);
+                let slowest = Pan::new(camera, last, longest);
                 // A subject can return outside the crop. Use the available time to get there.
-                Some(Pan::new(camera, last, last_interval.max(single_run().count()).max(minimum)))
+                // `--no-follow` promises 0.5.0 output, which panned this slowly every time.
+                if !followed_faces::enabled(args) || slowest.misses(single_run().take(1)) > 0 {
+                    return Some(slowest);
+                }
+                // The subject outruns every pan. Lose it for the fewest frames, as slowly
+                // as that allows.
+                (minimum..=longest)
+                    .rev()
+                    .map(|intervals| Pan::new(camera, last, intervals))
+                    .min_by_key(|pan| pan.misses(single_run()))
             })
     }
 
@@ -145,7 +159,7 @@ impl HistorySmoothingVideoProcessor {
         };
         if let (CropResult::Single(area), CropResult::Single(_)) = (camera, &target) {
             if self.pan.is_none() && departure.is_none() {
-                self.pan = self.start_pan(area, timing, threshold);
+                self.pan = self.start_pan(area, timing, args);
             }
             if let Some(pan) = &mut self.pan {
                 self.travelling = true;
@@ -166,7 +180,17 @@ impl HistorySmoothingVideoProcessor {
         let selected = if confirmed_graphic_transition {
             target.clone()
         } else {
-            select_layout(frames, camera, self.camera_count, timing.window, threshold)
+            let selected =
+                select_layout(frames, camera, self.camera_count, timing.window, threshold);
+            // `--no-follow` promises 0.5.0 output, which kept brief splits.
+            if followed_faces::enabled(args)
+                && matches!((camera, &selected), (CropResult::Single(_), CropResult::Stacked(..)))
+                && !split_lasts(frames, timing.window)
+            {
+                camera.clone()
+            } else {
+                selected
+            }
         };
         if crop::crop_types_different(camera, &selected) {
             self.pan = None;
@@ -216,6 +240,18 @@ impl HistorySmoothingVideoProcessor {
 
 const MINIMUM_PAN_SECONDS: f64 = 0.25;
 const DEPARTURE_PAN_SECONDS: f64 = 1.0;
+
+/// Whether a split holds for the whole look-ahead, apart from brief missed detections.
+/// A cut or the end of the video leaves too few frames for it to last.
+fn split_lasts(frames: &CropHistory, window: usize) -> bool {
+    let mut gap = 0;
+    frames.len() > window
+        && matches!(frames[window].crop, CropResult::Stacked(..))
+        && frames.iter().all(|frame| {
+            gap = if matches!(frame.crop, CropResult::Stacked(..)) { 0 } else { gap + 1 };
+            gap < (window / 4).max(1) && !matches!(frame.crop, CropResult::Resize(_))
+        })
+}
 
 fn select_layout(
     frames: &CropHistory,

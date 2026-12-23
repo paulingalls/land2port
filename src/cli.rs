@@ -43,9 +43,20 @@ pub struct Args {
     #[argh(option, default = "1.0")]
     pub smooth_duration: f32,
 
-    /// object probability threshold
+    /// minimum confidence for new subjects (default 0.75). Once
+    /// a face's detections at this threshold span a quarter second, it can
+    /// continue at two thirds of it, including after a gap of up to 0.25
+    /// seconds measured from its last detection.
     #[argh(option, default = "0.75")]
     pub object_prob_threshold: f32,
+
+    /// disable face continuation and DEIMv2-Wholebody34 N following.
+    /// On CPU and CoreML, a lone or dominant person seen from behind can start
+    /// following after a quarter second, until a face is followed in the shot.
+    /// A followed face can continue by head or body. Confirmed graphics still
+    /// letterbox with --keep-text. CUDA and TensorRT skip joint-model following.
+    #[argh(switch)]
+    pub no_follow: bool,
 
     /// drop detections smaller than this fraction of the largest detection's area
     /// (default 0.05, ~1/5 its linear size); filters incidental faces (book covers,

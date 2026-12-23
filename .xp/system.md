@@ -14,10 +14,31 @@ Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 (standard library only), ffmpeg and ffprobe. Always build with `--release`.
 
 **Flow**: `video_source` decodes with integer timestamps → YOLO detects →
-`CutDetector` reads source pixels → `still_faces` drops posters and may hold a
-shot's opening → effective `--keep-text` checks OCR area without selected
-subjects, scores passing source frames with CLIP and confirms letterboxing per
-shot → `ShotTarget` calculates a `Single`, `Stacked` or `Resize` crop. It remembers a
+`CutDetector` reads source pixels → `followed_faces` selects subjects. A new
+face needs the full threshold. Once detections at that threshold span a quarter
+second of source time, with no longer gap, it is established: a same-shot match can continue at two thirds of
+it, including after a source-time gap of up to 0.25 seconds. A face that never
+settles, such as a chance one in a crowd, gets no such support. On CPU and CoreML,
+if an established face is missing, DEIMv2-Wholebody34 N runs on the source frame.
+A matching head carries a face-sized box. If face and head are missing, the
+same inference can supply the associated body. The box follows travel shared
+by both edges on each axis. A contested or missed body ends body support until
+a face or head returns. The joint model also runs until the first face in a shot is
+established. Before it, a head inside a body can start following after a
+quarter second of consecutive observations. Its area must be under half its
+body's, and it must be alone or have at least four times every rival head's area. Bodies
+without heads compete by the same ratio against its body. A face never continues such
+a track, since it may be a stranger's; the first established face takes over and only
+faces can start tracks until the next cut. A cut clears the matches and
+pending admission. CUDA and TensorRT disable joint-model following before
+provider setup and report it on stderr. `--no-follow` and other objects use the
+full threshold and skip the joint model → `still_faces` drops posters and may
+hold a shot's opening → effective `--keep-text` checks OCR area
+without selected subjects and scores passing source frames with CLIP to
+confirm letterboxing per shot. Head and body support for a followed face
+counts as subject evidence. A track started from behind leaves the graphic
+decision unchanged →
+`ShotTarget` calculates a `Single`, `Stacked` or `Resize` crop. It remembers a
 three-face stack arrangement through detection loss and resets it at cuts
 → a smoother picks the crop → `image::create_cropped_image` renders →
 `video_sink` encodes on its own thread and pairs each frame with its queued time.
@@ -70,7 +91,9 @@ names. A machine without the folder can still run every hook.
 - `src/crop.rs`: layout choice by subject count
 - `src/image.rs`: cut detection and rendering, including the stack seam
 - `src/video_source.rs`, `src/video_sink.rs`: timing in and out
-- `src/config.rs`: model references and the CoreML workarounds
+- `src/config.rs`: model references and the CoreML workarounds. The joint model
+  is a runtime-fetched [repackaged PINTO model zoo 472 export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
+  under Apache-2.0 and DINOv3. Eligible runs fail on download or load errors.
 - `lefthook.yml`, `.githooks/check.sh`: every check
 - `docs/code-review-findings.md`: older backlog; confirm an item still applies first
 

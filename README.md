@@ -109,7 +109,8 @@ cargo run --release -- \
 
 #### Object Detection
 - `--object <TYPE>`: Object type to detect - `face`, `head`, `sports ball`, `frisbee`, `person`, `car`, `motorcycle`, `truck`, or `boat` (default: `face`)
-- `--object-prob-threshold <FLOAT>`: Threshold where object gets included in crop logic (default: `0.75`)
+- `--object-prob-threshold <FLOAT>`: Minimum confidence for new subjects (default: `0.75`). A matching face in the same shot can continue at two thirds of this threshold.
+- `--no-follow`: Disable face continuation and joint-model following. Apply the full confidence threshold on every frame.
 - `--min-area-ratio <FLOAT>`: Drop detections smaller than this fraction of the *largest* detection's area, so incidental objects (e.g. faces printed on a book cover or poster, or distant bystanders) don't inflate the object count and split the real subject across a stacked crop. The default `0.05` keeps anything down to ~1/5 the dominant object's linear size; a genuine co-subject at similar distance is always kept. Set to `0` to disable. `sports ball` objects are exempt. (default: `0.05`)
 
 #### Model Configuration
@@ -142,10 +143,41 @@ cargo run --release -- \
 ## How It Works
 
 ### 1. Object Detection
-The tool uses selected YOLO models to detect objects in each video frame. It filters detections by confidence threshold to ensure accuracy.
+The tool uses YOLO to detect objects in each video frame. A new face must meet the
+full confidence threshold. Once detections at that threshold span a quarter second
+of source time, with no gap longer than that, the crop follows the face through
+weaker detections in the same shot. A
+brief detection in a crowd frames the crop only while it lasts. A followed face
+can continue at two thirds of the threshold. If it disappears, it can still qualify at the lower threshold when it returns within 0.25 seconds of its
+last observation, measured on the source timeline. When a followed face is
+missing, the DEIMv2-Wholebody34 N detector can supply a matching head at the
+face's expected position. The crop follows a face-sized box carried by the
+head. When both face and head are missing, the same model can carry that box
+with the body associated with the followed face or head. Only movement shared
+by both body edges on each axis counts, so a limb stretching to one side does
+not pan the crop. If a body match is missed or contested, body following stops
+until a face or head returns. An edge exit recentres as usual.
+
+Until the first face is followed in a shot, the crop can follow a person seen
+from behind after the same head stands out on every frame for a quarter second
+of source time. The head's centre must be inside a detected body and its area
+must be less than half that body's area. Its head must have at least four times
+the area of every other head, and its body must have at least four times the
+area of any body without a detected head. A face whose detections at the full
+threshold span a quarter second takes over. From then until the next cut, only faces can start tracks.
+The joint model runs on every frame until then, so footage without faces converts
+more slowly: a 20-second 1080p clip with CoreML took 18.5 seconds instead of 8.6.
+`--no-follow` avoids the cost.
+
+A cut clears all matches and restarts the quarter-second check. CPU and
+CoreML load the joint model at startup, fetching it if needed. Download or
+load failure stops conversion and names the model. CUDA and TensorRT disable
+head and body fallback and report that on stderr. With `--no-follow` or any
+object other than `face`, each frame uses the full threshold and the joint
+model stays unloaded.
 Use the `--object` param to select which type of object to detect. Current options:
 - **face**: Detects faces
-- **head**: Detects heads
+- **head**: Detects heads using the dedicated YOLOv8 head model
 - **person**: Detects people
 - **sports ball**: Detects sport balls
 - **frisbee**: Detects frisbees
@@ -180,6 +212,11 @@ a steady path in at least half the frames of a quarter-second span. With enough
 look-ahead, the pan starts at its first sighting and takes at least a quarter
 of a second.
 
+With `--object face`, a single crop changes to a split only when the split lasts
+for the whole look-ahead, apart from gaps of under a quarter of it, so brief
+splits do not flash past. `--no-follow` and
+other objects keep the quarter-window check of 0.5.0.
+
 When detections disappear mid-shot, the crop holds the last subject position.
 A single subject last seen touching a side edge, or moving fast enough to
 reach it within a quarter second, is treated as having left after half a
@@ -195,7 +232,9 @@ opens centred, and text graphics can still use the full frame.
 - Skips corrupt packets reported as invalid data during reading or submission to the video decoder. I/O errors stop conversion.
 - Preserves frame presentation times relative to the first frame, including uneven intervals and gaps. When timestamps are missing or go backwards, the converter uses the previous frame duration or the estimated frame rate.
 - Checks source frames for cuts before drawing annotations. At a cut the processor finishes buffered frames using the previous shot’s targets, then starts fresh.
-- `--keep-text` checks for text on frames without selected subjects. When
+- `--keep-text` checks for text on frames without selected subjects. A head or body
+  supporting a followed face counts as a subject. A person first followed from
+  behind can guide the crop while confirmed graphics still letterbox. When
   PP-OCRv5 mobile text boxes pass the confidence and area thresholds, the
   CLIP ViT-B/32 image encoder scores the whole source frame. Repeated graphic
   hits confirm letterboxing. Half a second of look-ahead can preserve a
@@ -510,7 +549,9 @@ their own upstream licenses. YOLO weights use
 services built around the weights; commercial use of the Ultralytics-derived
 models without releasing your app under AGPL requires an Ultralytics Enterprise
 License. The PP-OCRv5 mobile detector uses Apache-2.0 and the Xenova CLIP
-image encoder uses MIT. See [NOTICE.md](NOTICE.md) for model attribution.
+image encoder uses MIT. Face following uses the repackaged
+[PINTO model zoo DEIMv2-Wholebody34 N export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
+under Apache-2.0 and the DINOv3 license. See [NOTICE.md](NOTICE.md) for model attribution.
 
 ## Acknowledgments
 

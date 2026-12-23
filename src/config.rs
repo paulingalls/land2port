@@ -1,4 +1,5 @@
 use crate::cli::Args;
+use crate::followed_faces::continuation_limit;
 use anyhow::Result;
 use usls::{Config, NAMES_COCO_80, Task};
 
@@ -61,6 +62,13 @@ pub fn build_config(args: &Args) -> Result<Config> {
             .with_model_coreml_model_format(1);
     }
 
+    if let Some(limit) = continuation_limit(args)
+        && config.class_confs().iter().any(|&floor| floor > limit)
+    {
+        let floors: Vec<_> = config.class_confs().iter().map(|&floor| floor.min(limit)).collect();
+        config = config.with_class_confs(&floors);
+    }
+
     if model_path.is_empty() {
         config = config.with_class_names(&NAMES_COCO_80);
         config = match args.object.as_str() {
@@ -76,6 +84,29 @@ pub fn build_config(args: &Args) -> Result<Config> {
     }
 
     Ok(config)
+}
+
+pub(crate) const JOINT_MODEL: &str = "paulingalls/deimv2-wholebody34-n-onnx/model.onnx";
+
+pub(crate) fn joint_model(device: usls::Device) -> Result<Config> {
+    const NAMES: [&str; 34] = [
+        "body", "adult", "child", "male", "female", "wheelchair", "crutches", "head",
+        "front", "right-front", "right-side", "right-back", "back", "left-back", "left-side",
+        "left-front", "face", "eye", "nose", "mouth", "ear", "collarbone", "shoulder",
+        "solar_plexus", "elbow", "wrist", "hand", "hand_left", "hand_right", "abdomen",
+        "hip_joint", "knee", "ankle", "foot",
+    ];
+    Ok(Config::yolo()
+        .with_task(Task::ObjectDetection)
+        .with_model_file(JOINT_MODEL)
+        .with_version(10.0f32.try_into()?)
+        .with_model_device(device)
+        .with_model_num_dry_run(0)
+        .with_resize_mode_type(usls::ResizeModeType::FitExact)
+        .with_model_coreml_model_format(0)
+        .with_class_names(&NAMES)
+        .with_class_confs(&[0.5])
+        .retain_classes(&[0, 7]))
 }
 
 pub(crate) const CLIP_IMAGE_MODEL: &str =

@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+from follow_smoke import check_followed_face, check_head_fallback
+from standout_smoke import check_standout
 from subtitle_smoke import check_subtitles
 
 def check_text_layout(directory, binary):
@@ -211,6 +213,9 @@ with tempfile.TemporaryDirectory() as directory:
         raise SystemExit(f"Corrupt packet recovery expected {expected}, got {actual}")
     print("Verified nine playable frames and the gap left by a corrupt packet")
 
+    check_followed_face(root, Path("target/release/land2port").resolve(), timeline, smoothers)
+    check_head_fallback(root, Path("target/release/land2port").resolve(), timeline, smoothers)
+    check_standout(root, Path("target/release/land2port").resolve(), timeline, smoothers)
     check_subtitles(root, Path("target/release/land2port").resolve(), timeline, smoothers)
     check_text_layout(root, Path("target/release/land2port").resolve())
 

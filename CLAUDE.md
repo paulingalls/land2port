@@ -33,6 +33,13 @@ Landscape-to-portrait (9:16) video converter: YOLO object detection → crop cal
 
 **Key modules:** `image.rs` (cut detection via image similarity), `history.rs` (frame/crop history), `video_processor_utils.rs` (shared helpers), `video_source.rs` (decode and presentation times), `video_sink.rs` (output encoding), `caption_layout.rs` (caption position per rendered layout, written as ASS because ffmpeg ignores position tags in SRT), `config.rs` (maps CLI args to remote model references resolved+cached at runtime by usls's `Hub` — face → HF `deepghs/yolo-face`, head → `jamjamjon/assets` default hub; weights are no longer vendored so the code can be MIT-licensed, see `NOTICE.md`. A local `./model/<file>.onnx` still wins if present).
 
+CPU and CoreML face following also load DEIMv2-Wholebody34 N from the
+[repackaged PINTO model zoo 472 export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
+at startup. The model uses Apache-2.0 and the DINOv3 license (see `NOTICE.md`).
+`joint_model.rs` owns loading and inference. CUDA, TensorRT, `--no-follow` and
+object modes other than `face` skip the joint model. See the Flow in
+[`.xp/system.md`](.xp/system.md) for the following rules.
+
 **Playback timing** uses integer FFmpeg stream ticks relative to the first displayed frame. The sink pairs the delayed crops with their source times in order. The average frame rate sizes the smoothing window. H.264 frame reordering is disabled because a gap near EOF can otherwise leave the MP4 track shorter than the final frame. Verify decoded timestamps, final duration, and audio offsets. Use a local SRT for caption tests to avoid invoking transcription.
 
 ## Build Notes

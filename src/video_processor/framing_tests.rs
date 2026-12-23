@@ -442,3 +442,43 @@ fn repeated_panes_are_replaced_before_smoothing_and_detection_loss() {
 }
 
 mod three_heads;
+
+#[test]
+fn a_bystander_cannot_slow_the_pan_until_it_loses_the_subject() {
+    // The subject hurries across, then goes undetected. A second person enters
+    // the subject's crop so late that no steady pan can show both throughout.
+    let path = [64., 74., 86., 102., 117., 136., 146., 154., 158., 160.];
+    let frames: Vec<_> = (0..32)
+        .map(|i| {
+            let subject = path[i.min(path.len() - 1)];
+            let mut boxes = Vec::new();
+            if i < 18 {
+                boxes.push((subject, 40.));
+            }
+            if i == 5 {
+                boxes.push((172., 11.));
+            }
+            Input {
+                boxes: Some(boxes),
+                ..Input::subject(subject)
+            }
+        })
+        .collect();
+    let render = |flags: &[&str]| {
+        let history = HistorySmoothingVideoProcessor::new();
+        render_frames(history, SOURCE, 25, 25, flags, &frames, |p| {
+            (p.camera(SOURCE.0), p.shows_subject())
+        })
+    };
+    let missing = |pictures: &[(f32, bool)]| pictures.iter().filter(|(_, shown)| !shown).count();
+    assert_eq!(missing(&render(&["--no-follow"])), 12, "--no-follow must pan as 0.5.0 did");
+    let pictures = render(&[]);
+    let lost = missing(&pictures);
+    let cameras: Vec<_> = pictures.iter().map(|&(camera, _)| camera).collect();
+    assert_eq!(lost, 0, "subject lost for {lost} frames: {cameras:?}");
+    let step = cameras
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0., f32::max);
+    assert!(step < 10., "camera moved {step} pixels in one frame");
+}
