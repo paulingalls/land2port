@@ -110,7 +110,7 @@ cargo run --release -- \
 #### Object Detection
 - `--object <TYPE>`: Object type to detect - `face`, `head`, `sports ball`, `frisbee`, `person`, `car`, `motorcycle`, `truck`, or `boat` (default: `face`)
 - `--object-prob-threshold <FLOAT>`: Minimum confidence for new subjects (default: `0.75`). A matching face in the same shot can continue at two thirds of this threshold.
-- `--no-follow`: Disable face continuation and the head/body fallback. Apply the full confidence threshold on every frame.
+- `--no-follow`: Disable face continuation and joint-model following. Apply the full confidence threshold on every frame.
 - `--min-area-ratio <FLOAT>`: Drop detections smaller than this fraction of the *largest* detection's area, so incidental objects (e.g. faces printed on a book cover or poster, or distant bystanders) don't inflate the object count and split the real subject across a stacked crop. The default `0.05` keeps anything down to ~1/5 the dominant object's linear size; a genuine co-subject at similar distance is always kept. Set to `0` to disable. `sports ball` objects are exempt. (default: `0.05`)
 
 #### Model Configuration
@@ -156,8 +156,16 @@ by both body edges on each axis counts, so a limb stretching to one side does
 not pan the crop. If a body match is missed or contested, body following stops
 until a face or head returns. An edge exit recentres as usual.
 
-Heads and bodies cannot start tracks, and a cut clears all matches. CPU and
-CoreML load the fallback model at startup, fetching it if needed. Download or
+Until the first face qualifies in a shot, the crop can follow a person seen
+from behind after the same head stands out on every frame for a quarter second
+of source time. The head's centre must be inside a detected body and its area
+must be less than half that body's area. Its head must have at least four times
+the area of every other head, and its body must have at least four times the
+area of any body without a detected head. A face that meets the full threshold
+takes over. From then until the next cut, only faces can start tracks.
+
+A cut clears all matches and restarts the quarter-second check. CPU and
+CoreML load the joint model at startup, fetching it if needed. Download or
 load failure stops conversion and names the model. CUDA and TensorRT disable
 head and body fallback and report that on stderr. With `--no-follow` or any
 object other than `face`, each frame uses the full threshold and the joint
@@ -215,7 +223,8 @@ opens centred, and text graphics can still use the full frame.
 - Preserves frame presentation times relative to the first frame, including uneven intervals and gaps. When timestamps are missing or go backwards, the converter uses the previous frame duration or the estimated frame rate.
 - Checks source frames for cuts before drawing annotations. At a cut the processor finishes buffered frames using the previous shot’s targets, then starts fresh.
 - `--keep-text` checks for text on frames without selected subjects. A head or body
-  supporting a followed face counts as a subject. When
+  supporting a followed face counts as a subject. A person first followed from
+  behind can guide the crop while confirmed graphics still letterbox. When
   PP-OCRv5 mobile text boxes pass the confidence and area thresholds, the
   CLIP ViT-B/32 image encoder scores the whole source frame. Repeated graphic
   hits confirm letterboxing. Half a second of look-ahead can preserve a
