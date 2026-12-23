@@ -212,6 +212,10 @@ a steady path in at least half the frames of a quarter-second span. With enough
 look-ahead, the pan starts at its first sighting and takes at least a quarter
 of a second.
 
+With `--object face`, a single crop changes to a split only when the split lasts
+for the whole look-ahead, so brief splits do not flash past. `--no-follow` and
+other objects keep the quarter-window check of 0.5.0.
+
 When detections disappear mid-shot, the crop holds the last subject position.
 A single subject last seen touching a side edge, or moving fast enough to
 reach it within a quarter second, is treated as having left after half a

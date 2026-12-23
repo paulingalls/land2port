@@ -180,7 +180,17 @@ impl HistorySmoothingVideoProcessor {
         let selected = if confirmed_graphic_transition {
             target.clone()
         } else {
-            select_layout(frames, camera, self.camera_count, timing.window, threshold)
+            let selected =
+                select_layout(frames, camera, self.camera_count, timing.window, threshold);
+            // `--no-follow` promises 0.5.0 output, which kept brief splits.
+            if followed_faces::enabled(args)
+                && matches!((camera, &selected), (CropResult::Single(_), CropResult::Stacked(..)))
+                && !split_lasts(frames, timing.window)
+            {
+                camera.clone()
+            } else {
+                selected
+            }
         };
         if crop::crop_types_different(camera, &selected) {
             self.pan = None;
@@ -230,6 +240,13 @@ impl HistorySmoothingVideoProcessor {
 
 const MINIMUM_PAN_SECONDS: f64 = 0.25;
 const DEPARTURE_PAN_SECONDS: f64 = 1.0;
+
+/// Whether a split holds for the whole look-ahead. A cut or the end of the video
+/// leaves too few frames for it to last.
+fn split_lasts(frames: &CropHistory, window: usize) -> bool {
+    frames.len() > window
+        && frames.iter().all(|frame| matches!(frame.crop, CropResult::Stacked(..)))
+}
 
 fn select_layout(
     frames: &CropHistory,

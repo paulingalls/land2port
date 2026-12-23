@@ -5,6 +5,7 @@ use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
 use usls::Hbb;
 
 mod body;
+mod split;
 mod standout;
 
 const SOURCE: (u32, u32) = (320, 180);

@@ -13,6 +13,9 @@ With `--object face`, the crop now stays with a person when their face is lost.
   a quarter second takes over, and graphics still letterbox with `--keep-text`.
 - When no steady pan can keep everyone in view, the default smoothing picks the
   one that loses them for the fewest frames.
+- With `--use-stack-crop`, a single crop changes to a split mid-shot only when the
+  split lasts for the whole look-ahead (one second by default). Brief splits no
+  longer flash past.
 
 The head and body rules run on CPU and CoreML. CUDA and TensorRT runs print one
 line saying they are off. CPU and CoreML runs load a second model (15 MB, Apache-2.0 and DINOv3
