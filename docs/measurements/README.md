@@ -94,6 +94,6 @@ Append one row per version and cohort. Count whole shots with effective
 | `version` | Version of the binary |
 | `tuned` | `yes` for footage used to develop the rule, `no` for unseen footage |
 | `subtitled` | Shots with burned-in subtitles |
-| `kept` | Subtitled shots letterboxed from the cut through the last frame |
+| `kept` | Subtitled shots letterboxed from the cut through the last frame, apart from stretches of more than 15 seconds without subtitles |
 | `plain` | Shots expected to stay cropped, including straps over a subject |
 | `letterboxed` | Plain shots wrongly letterboxed |

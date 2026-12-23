@@ -127,6 +127,7 @@ fn straps_transient_pairs_cut_pairs_and_drifting_pairs_stay_cropped() {
     let strap = vec![line(0.36, 0.80, 0.32), line(0.32, 0.86, 0.24)];
     // The nearly centred strap shares a left edge and would pass the centre check.
     let nearly_centred_strap = vec![line(0.36, 0.80, 0.32), line(0.35, 0.86, 0.30)];
+    let staggered = vec![line(0.36, 0.80, 0.32), line(0.40, 0.86, 0.24)];
     let apart = vec![line(0.40, 0.66, 0.32), line(0.40, 0.86, 0.24)];
     check_shots(
         &[
@@ -150,15 +151,25 @@ fn straps_transient_pairs_cut_pairs_and_drifting_pairs_stay_cropped() {
                 ],
             ),
             (
+                "adjacent lines sharing neither centre nor left edge",
+                false,
+                &[staggered.clone(), staggered.clone(), staggered],
+            ),
+            (
                 "left-aligned strap at a confirmed line",
                 false,
                 &[vec![line(0.65, 0.80, 0.32), line(0.60, 0.86, 0.22)]],
             ),
             ("one sample", false, &[vec![], pair(0.47), vec![]]),
             (
-                "one sample with only one confirmed line",
+                "one sample with only its lower line confirmed",
                 false,
                 &[vec![line(0.65, 0.80, 0.32), line(0.65, 0.74, 0.24)]],
+            ),
+            (
+                "one sample with only its upper line confirmed",
+                false,
+                &[vec![line(0.65, 0.86, 0.32), line(0.65, 0.92, 0.24)]],
             ),
             ("two samples", false, &[pair(0.37), pair(0.37)]),
             (
@@ -228,5 +239,23 @@ fn a_long_stretch_without_subtitles_is_cropped_inside_one_shot() {
         ],
         |part| part == 7,
         None,
+    );
+}
+
+#[test]
+fn frames_up_to_the_next_sample_stay_whole_before_a_long_stretch() {
+    let lines = [pair(0.65), pair(0.65), pair(0.65)];
+    let times: Vec<_> = [0., 1., 2., 2.5]
+        .into_iter()
+        .chain((3..=19).map(f64::from))
+        .collect();
+    check_parts(
+        &[
+            ("subtitles", true, &lines),
+            ("frame between samples", true, &[vec![]]),
+            ("long ending", false, &vec![vec![]; 17]),
+        ],
+        |_| false,
+        Some(&times),
     );
 }

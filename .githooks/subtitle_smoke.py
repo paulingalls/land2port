@@ -25,7 +25,8 @@ def subtitle_fixture(root):
         (checker, 8, strap),
         (smooth, 28, first + "," + second),
         (checker, 8, strap),
-        (smooth, 8, line("THE TRAIN LEAVES AT DAWN", 252)),
+        # A channel logo level with the subtitle must not join its line.
+        (smooth, 8, line("THE TRAIN LEAVES AT DAWN", 252) + "," + line("LIVE", 252, x="565")),
     ]
     inputs = []
     filters = []
