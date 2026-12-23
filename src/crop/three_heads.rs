@@ -1,8 +1,15 @@
 use super::{
     CropArea, CropResult, calculate_bounding_box, calculate_crop_from_largest_head,
-    center_x_of_bbox, half_stack_dims, make_single_crop_centered, vertical_y_for_heads,
+    center_x_of_bbox, half_stack_dims, make_single_crop_centered, stacked_panes,
+    vertical_y_for_heads,
 };
 use usls::Hbb;
+
+const SIMILAR_SIZE: f32 = 2.5;
+// Near-duplicate halves become a single crop of the largest face, which drops
+// the other two people. Seated people leaning in cross SIMILAR_SIZE, so leaving
+// a held split for that crop takes a clear main subject.
+const DOMINANT_SIZE: f32 = 2.0 * SIMILAR_SIZE;
 
 #[derive(Clone, Copy)]
 enum Arrangement {
@@ -99,7 +106,10 @@ impl ThreeHeads {
                 }
             }
         };
-        let chosen = if chosen.1.repeats && halves.1.separates() && halves.1.occupied {
+        let halves_avoid_repeat = halves.1.separates() && halves.1.occupied
+            || size_ratio(sorted) > DOMINANT_SIZE
+                && stacked_panes::repeat_faces(&halves.1.panes[0], &halves.1.panes[1], heads);
+        let chosen = if chosen.1.repeats && halves_avoid_repeat {
             &halves
         } else {
             chosen
@@ -157,12 +167,17 @@ impl Candidate {
 }
 
 fn similar_sizes_and_spacing([left, middle, right]: [&Hbb; 3]) -> bool {
-    let areas = [left, middle, right].map(area);
-    let min_area = areas.iter().fold(f32::MAX, |a, &b| a.min(b));
-    let max_area = areas.iter().fold(f32::MIN, |a, &b| a.max(b));
     let spacing1 = middle.cx() - left.cx();
     let spacing2 = right.cx() - middle.cx();
-    max_area / min_area <= 2.5 && spacing1.max(spacing2) / spacing1.min(spacing2) <= 2.0
+    size_ratio([left, middle, right]) <= SIMILAR_SIZE
+        && spacing1.max(spacing2) / spacing1.min(spacing2) <= 2.0
+}
+
+fn size_ratio(heads: [&Hbb; 3]) -> f32 {
+    let areas = heads.map(area);
+    let min_area = areas.iter().fold(f32::MAX, |a, &b| a.min(b));
+    let max_area = areas.iter().fold(f32::MIN, |a, &b| a.max(b));
+    max_area / min_area
 }
 
 fn area(head: &Hbb) -> f32 {
