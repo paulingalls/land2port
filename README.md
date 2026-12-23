@@ -163,6 +163,9 @@ must be less than half that body's area. Its head must have at least four times
 the area of every other head, and its body must have at least four times the
 area of any body without a detected head. A face that meets the full threshold
 takes over. From then until the next cut, only faces can start tracks.
+The joint model runs on every frame until then, so footage without faces converts
+more slowly: a 20-second 1080p clip with CoreML took 18.5 seconds instead of 8.6.
+`--no-follow` avoids the cost.
 
 A cut clears all matches and restarts the quarter-second check. CPU and
 CoreML load the joint model at startup, fetching it if needed. Download or
