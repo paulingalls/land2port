@@ -1,0 +1,161 @@
+use super::render_tests::{Input, render_sequence};
+use super::*;
+use crate::history_smoothing_video_processor::HistorySmoothingVideoProcessor;
+use crate::subtitles::{Centre, Line, Scan};
+
+const SOURCE: (u32, u32) = (192, 108);
+
+fn line(x: f32, y: f32, width: f32) -> Line {
+    Line {
+        centre: Centre(x, y),
+        width,
+        height: 0.05,
+    }
+}
+
+fn pair(x: f32) -> Vec<Line> {
+    vec![line(x, 0.86, 0.24), line(x, 0.80, 0.32)]
+}
+
+fn check_shots(shots: &[(&str, bool, &[Vec<Line>])], source_times: Option<&[f64]>) {
+    let inputs: Vec<_> = shots
+        .iter()
+        .enumerate()
+        .flat_map(|(shot, (_, _, samples))| {
+            samples.iter().enumerate().map(move |(sample, _)| {
+                let mut frame = Input::subject(78.);
+                frame.cut = shot != 0 && sample == 0;
+                frame
+            })
+        })
+        .collect();
+    let samples: Vec<_> = shots
+        .iter()
+        .flat_map(|(_, _, samples)| samples.iter())
+        .collect();
+    let pictures = render_sequence(
+        HistorySmoothingVideoProcessor::new(),
+        SOURCE,
+        1,
+        1,
+        &["--keep-text"],
+        &inputs,
+        |mut frames, _| {
+            let mut scan = Scan::new();
+            for (index, (ready, sample)) in frames.iter().zip(samples).enumerate() {
+                let time = source_times.map_or(index as f64, |times| times[index]);
+                scan.observe(time, ready.frame.is_cut, || Ok(sample.clone()))
+                    .unwrap();
+            }
+            let mut layouts = scan.finish();
+            for ready in &mut frames {
+                apply_subtitle_layout(ready, &mut layouts).unwrap();
+            }
+            frames
+        },
+        |picture| {
+            let whole = picture.row(99)[54] < 10;
+            let identity = if whole {
+                assert!(picture.row(68)[2] < 45 && picture.row(68)[105] > 200);
+                picture.graphic_identity(SOURCE.0)
+            } else {
+                picture.identity()
+            };
+            (whole, identity)
+        },
+    );
+    let expected: Vec<_> = shots
+        .iter()
+        .flat_map(|&(name, whole, samples)| samples.iter().map(move |_| (name, whole)))
+        .collect();
+    assert_eq!(pictures.len(), expected.len());
+    for (index, ((whole, identity), (name, expected))) in
+        pictures.into_iter().zip(expected).enumerate()
+    {
+        assert_eq!(whole, expected, "{name}, frame {index}");
+        assert_eq!(identity, index, "{name}, frame {index}");
+    }
+}
+
+#[test]
+fn off_centre_pair_supplies_anchors_to_earlier_and_later_shots() {
+    check_shots(
+        &[
+            ("earlier upper line", true, &[vec![line(0.65, 0.80, 0.24)]]),
+            ("plain cut", false, &[vec![]]),
+            (
+                "late off-centre pair and gap",
+                true,
+                &[
+                    vec![],
+                    vec![],
+                    vec![],
+                    pair(0.65),
+                    pair(0.65),
+                    pair(0.65),
+                    vec![],
+                ],
+            ),
+            ("later lower line", true, &[vec![line(0.65, 0.86, 0.32)]]),
+            (
+                "same height, different centre",
+                false,
+                &[vec![line(0.43, 0.80, 0.24)]],
+            ),
+        ],
+        None,
+    );
+}
+
+#[test]
+fn straps_transient_pairs_cut_pairs_and_drifting_pairs_stay_cropped() {
+    let strap = vec![line(0.36, 0.80, 0.32), line(0.32, 0.86, 0.24)];
+    // The nearly centred strap shares a left edge and would pass the centre check.
+    let nearly_centred_strap = vec![line(0.36, 0.80, 0.32), line(0.35, 0.86, 0.30)];
+    check_shots(
+        &[
+            (
+                "confirmed pair",
+                true,
+                &[pair(0.65), pair(0.65), pair(0.65)],
+            ),
+            (
+                "left-aligned strap",
+                false,
+                &[strap.clone(), strap.clone(), strap],
+            ),
+            (
+                "nearly centred strap",
+                false,
+                &[
+                    nearly_centred_strap.clone(),
+                    nearly_centred_strap.clone(),
+                    nearly_centred_strap,
+                ],
+            ),
+            ("one sample", false, &[vec![], pair(0.65), vec![]]),
+            ("two samples", false, &[pair(0.37), pair(0.37)]),
+            (
+                "miss between samples",
+                false,
+                &[pair(0.40), pair(0.40), vec![], pair(0.40)],
+            ),
+            ("first half of cut", false, &[pair(0.43), pair(0.43)]),
+            ("second half of cut", false, &[pair(0.43)]),
+            ("slow drift", false, &[pair(0.51), pair(0.514), pair(0.518)]),
+        ],
+        None,
+    );
+}
+
+#[test]
+fn uneven_frame_times_cannot_confirm_a_pair_seen_for_under_two_seconds() {
+    check_shots(
+        &[(
+            "short position on uneven timestamps",
+            false,
+            &[vec![], pair(0.65), pair(0.65), pair(0.65), vec![]],
+        )],
+        Some(&[0., 1.75, 2., 3., 4.]),
+    );
+}

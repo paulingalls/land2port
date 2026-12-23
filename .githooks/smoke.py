@@ -4,8 +4,12 @@ import json
 import os
 import platform
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+from subtitle_smoke import check_subtitles
 
 def check_text_layout(directory, binary):
     def fixture(name, pattern, labels):
@@ -204,6 +208,7 @@ with tempfile.TemporaryDirectory() as directory:
         raise SystemExit(f"Corrupt packet recovery expected {expected}, got {actual}")
     print("Verified nine playable frames and the gap left by a corrupt packet")
 
+    check_subtitles(root, Path("target/release/land2port").resolve(), timeline, smoothers)
     check_text_layout(root, Path("target/release/land2port").resolve())
 
     if platform.machine().lower() in ("arm64", "aarch64"):
