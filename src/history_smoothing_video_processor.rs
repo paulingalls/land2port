@@ -42,18 +42,19 @@ impl Pan {
         self.start + fraction * (self.target.x - self.start)
     }
 
-    fn contains<'a>(&self, frames: impl Iterator<Item = (usize, &'a FrameData)>) -> bool {
+    /// Counts frames where the pan leaves out a subject that the target crop shows.
+    fn misses<'a>(&self, frames: impl Iterator<Item = (usize, &'a FrameData)>) -> usize {
         frames
             .filter_map(|(i, frame)| Some((i, frame, frame.counted.as_ref()?)))
-            .all(|(i, frame, target)| {
+            .filter(|(i, frame, target)| {
                 let x = self.x_at(i + 1);
                 frame
                     .centres
                     .iter()
-                    .copied()
-                    .filter(|&centre| (target.x..=target.x + target.width).contains(&centre))
-                    .all(|centre| (x..=x + self.target.width).contains(&centre))
+                    .filter(|&centre| (target.x..=target.x + target.width).contains(centre))
+                    .any(|centre| !(x..=x + self.target.width).contains(centre))
             })
+            .count()
     }
 }
 
@@ -96,10 +97,20 @@ impl HistorySmoothingVideoProcessor {
             .rev()
             .filter(|(_, target)| (target.x - camera.x).signum() == (last.x - camera.x).signum())
             .map(|(interval, target)| Pan::new(camera, target, interval.max(minimum)))
-            .find(|pan| pan.contains(single_run().take(pan.intervals)))
+            .find(|pan| pan.misses(single_run().take(pan.intervals)) == 0)
             .or_else(|| {
-                // A subject can return outside the crop. Use the available time to get there.
-                Some(Pan::new(camera, last, last_interval.max(single_run().count()).max(minimum)))
+                let longest = last_interval.max(single_run().count()).max(minimum);
+                let slowest = Pan::new(camera, last, longest);
+                if slowest.misses(single_run().take(1)) > 0 {
+                    // The subject returned outside the crop. Use the available time to get there.
+                    return Some(slowest);
+                }
+                // The subject outruns every pan. Lose it for the fewest frames, as slowly
+                // as that allows.
+                (minimum..=longest)
+                    .rev()
+                    .map(|intervals| Pan::new(camera, last, intervals))
+                    .min_by_key(|pan| pan.misses(single_run()))
             })
     }
 
