@@ -1,6 +1,6 @@
 use crate::cli::Args;
 use crate::config::{self, JOINT_MODEL};
-use crate::followed_faces::continuation_limit;
+use crate::followed_faces;
 use crate::{inference, metrics};
 use anyhow::{Context, Result, ensure};
 use usls::{Device, Hbb, Image, Model, Runtime, models::YOLO};
@@ -11,7 +11,7 @@ pub(crate) struct JointModel(Runtime<YOLO>);
 
 impl JointModel {
     pub(crate) fn load(args: &Args) -> Result<Option<Self>> {
-        if continuation_limit(args).is_none() {
+        if !followed_faces::enabled(args) {
             return Ok(None);
         }
         let device = args.device.parse()?;

@@ -1,6 +1,6 @@
 use crate::cli::Args;
 use crate::crop::{self, CropArea, CropResult};
-use crate::followed_faces::continuation_limit;
+use crate::followed_faces;
 use crate::history::{CropHistory, FrameData, ResolvedTarget};
 use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
@@ -105,7 +105,7 @@ impl HistorySmoothingVideoProcessor {
                 let slowest = Pan::new(camera, last, longest);
                 // A subject can return outside the crop. Use the available time to get there.
                 // `--no-follow` promises 0.5.0 output, which panned this slowly every time.
-                if continuation_limit(args).is_none() || slowest.misses(single_run().take(1)) > 0 {
+                if !followed_faces::enabled(args) || slowest.misses(single_run().take(1)) > 0 {
                     return Some(slowest);
                 }
                 // The subject outruns every pan. Lose it for the fewest frames, as slowly

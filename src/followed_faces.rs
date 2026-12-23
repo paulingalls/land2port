@@ -10,8 +10,12 @@ mod standout;
 use body::{BodySupport, containing, contains, unique};
 use standout::Standout;
 
+pub(crate) fn enabled(args: &Args) -> bool {
+    args.object == "face" && !args.no_follow
+}
+
 pub(crate) fn continuation_limit(args: &Args) -> Option<f32> {
-    (args.object == "face" && !args.no_follow).then_some((args.object_prob_threshold * 2.) / 3.)
+    enabled(args).then_some((args.object_prob_threshold * 2.) / 3.)
 }
 
 pub(crate) fn started_from_behind(object: &Hbb, args: &Args) -> bool {
