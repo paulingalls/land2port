@@ -16,10 +16,14 @@ Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 **Flow**: `video_source` decodes with integer timestamps → YOLO detects →
 `CutDetector` reads source pixels → `followed_faces` selects subjects. A new
 face needs the full threshold. A same-shot match can continue at two thirds of
-it, including after a source-time gap of up to 0.25 seconds. `--no-follow` and
-other objects use the full threshold each frame → `still_faces` drops posters and may hold a
+it, including after a source-time gap of up to 0.25 seconds. On CPU and CoreML,
+if a followed face is missing, DEIMv2-Wholebody34 N runs on the source frame.
+A head holding the expected face position carries a face-sized box until that
+face returns. A cut clears the matches. CUDA and TensorRT disable this fallback
+before provider setup and report it on stderr. `--no-follow` and other objects
+use the full threshold and skip the joint model → `still_faces` drops posters and may hold a
 shot's opening → effective `--keep-text` checks OCR area without selected
-subjects, scores passing source frames with CLIP and confirms letterboxing per
+subjects (including head-supported faces), scores passing source frames with CLIP and confirms letterboxing per
 shot → `ShotTarget` calculates a `Single`, `Stacked` or `Resize` crop. It remembers a
 three-face stack arrangement through detection loss and resets it at cuts
 → a smoother picks the crop → `image::create_cropped_image` renders →
@@ -73,7 +77,9 @@ names. A machine without the folder can still run every hook.
 - `src/crop.rs`: layout choice by subject count
 - `src/image.rs`: cut detection and rendering, including the stack seam
 - `src/video_source.rs`, `src/video_sink.rs`: timing in and out
-- `src/config.rs`: model references and the CoreML workarounds
+- `src/config.rs`: model references and the CoreML workarounds. The joint model
+  is a runtime-fetched [repackaged PINTO model zoo 472 export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
+  under Apache-2.0 and DINOv3. Eligible runs fail on download or load errors.
 - `lefthook.yml`, `.githooks/check.sh`: every check
 - `docs/code-review-findings.md`: older backlog; confirm an item still applies first
 

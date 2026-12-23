@@ -49,8 +49,9 @@ pub struct Args {
     #[argh(option, default = "0.75")]
     pub object_prob_threshold: f32,
 
-    /// disable the lower confidence threshold for followed faces and apply
-    /// the full threshold on every frame
+    /// disable face continuation and DEIMv2-Wholebody34 N head fallback.
+    /// With face following enabled, CPU and CoreML can use the head when a
+    /// followed face is lost. CUDA and TensorRT disable head fallback.
     #[argh(switch)]
     pub no_follow: bool,
 

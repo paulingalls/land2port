@@ -9,68 +9,8 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from caption_frames import face_pixel
+from follow_smoke import check_followed_face, check_head_fallback
 from subtitle_smoke import check_subtitles
-
-def check_followed_face(root, binary, timeline, smoothers):
-    # The unobscured opening seeds the track. The altered face scores between
-    # the continuation limit and the default admission threshold as it moves.
-    def sprite(covered):
-        rows = []
-        for y in range(360):
-            row = bytearray()
-            for x in range(-68, 68):
-                h, v = x / 45, (y - 145) / 45
-                if covered and h > 0.3 and (h / 0.9)**2 + ((v + 0.15) / 1.12)**2 < 1.2:
-                    row.extend((45, 30, 22))
-                else:
-                    row.extend(face_pixel(x, y, [(0, 45)], False))
-            rows.append(row)
-        return rows
-
-    opening, moving = sprite(False), sprite(True)
-    source = root / "followed-face.mp4"
-    centres = [160] * 8 + list(range(176, 513, 16))
-    data = bytearray()
-    for index, centre in enumerate(centres):
-        for y, row in enumerate(opening if index < 8 else moving):
-            background = bytes(face_pixel(0, y, [], False))
-            data.extend(background * (centre - 68) + row + background * (572 - centre))
-    subprocess.run([
-        "ffmpeg", "-v", "error", "-f", "rawvideo", "-pixel_format", "rgb24",
-        "-video_size", "640x360", "-framerate", "12", "-i", "-",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "0", str(source),
-    ], input=data, check=True)
-
-    expected = timeline(source)
-    for name, flags in [*smoothers, ("no-follow", ["--no-follow", "--smooth-duration", "0"])]:
-        output = root / f"followed-{name}.mp4"
-        subprocess.run([
-            str(binary), "--headless", "--device", "cpu:0", "--source", str(source),
-            "--output-filepath", str(output), *flags,
-        ], check=True)
-        if timeline(output) != expected:
-            raise SystemExit(f"{name}: followed face changed frame times")
-        rgb = subprocess.check_output([
-            "ffmpeg", "-v", "error", "-i", str(output), "-f", "rawvideo",
-            "-pix_fmt", "rgb24", "-threads", "1", "-",
-        ])
-        frame_bytes = 360 * 640 * 3
-        if len(rgb) != len(centres) * frame_bytes:
-            raise SystemExit(f"{name}: wrong followed-face frame count")
-        for index in [0, len(centres) - 3, len(centres) - 1]:
-            frame = rgb[index * frame_bytes:(index + 1) * frame_bytes]
-            skin = []
-            for pixel, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3])):
-                if r > 150 and r - g > 28 and g - b > 12:
-                    skin.append(pixel % 360)
-            if name == "no-follow" and index:
-                if len(skin) >= 50:
-                    raise SystemExit(f"{name}: the faint face stayed in the crop at frame {index}")
-            elif len(skin) < 800 or not 90 < sum(skin) / len(skin) < 290:
-                raise SystemExit(f"{name}: crop lost the moving face at frame {index} ({len(skin)} skin pixels)")
-        print(f"Verified followed-face crop and source times for {name}")
-
 
 def check_text_layout(directory, binary):
     def fixture(name, pattern, labels):
@@ -273,6 +213,7 @@ with tempfile.TemporaryDirectory() as directory:
     print("Verified nine playable frames and the gap left by a corrupt packet")
 
     check_followed_face(root, Path("target/release/land2port").resolve(), timeline, smoothers)
+    check_head_fallback(root, Path("target/release/land2port").resolve(), timeline, smoothers)
     check_subtitles(root, Path("target/release/land2port").resolve(), timeline, smoothers)
     check_text_layout(root, Path("target/release/land2port").resolve())
 
