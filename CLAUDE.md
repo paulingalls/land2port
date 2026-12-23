@@ -35,18 +35,10 @@ Landscape-to-portrait (9:16) video converter: YOLO object detection → crop cal
 
 CPU and CoreML face following also load DEIMv2-Wholebody34 N from the
 [repackaged PINTO model zoo 472 export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
-at startup. After face matching, it runs when a followed subject is missing
-or until the first face qualifies in the shot. Before that face, a lone or
-dominant head inside a detected body can start a track after a quarter second
-of consecutive observations. The first qualifying face takes over and a cut
-reopens admission. Head-started tracks leave the `--keep-text` graphic decision
-unchanged. `followed_faces.rs` carries a face-sized box via a matched head,
-or via its associated body when both the face and head are missing. Body motion
-uses travel shared by both edges since the reference box. A missed or contested body
-ends body support until the face or head returns. `joint_model.rs` owns loading, errors and
-inference. The model uses Apache-2.0 and the DINOv3 license (see `NOTICE.md`).
-CUDA and TensorRT disable this fallback before provider setup. `--no-follow`
-and other object modes skip the joint model entirely.
+at startup. The model uses Apache-2.0 and the DINOv3 license (see `NOTICE.md`).
+`joint_model.rs` owns loading and inference. CUDA, TensorRT, `--no-follow` and
+object modes other than `face` skip the joint model. See the Flow in
+[`.xp/system.md`](.xp/system.md) for the following rules.
 
 **Playback timing** uses integer FFmpeg stream ticks relative to the first displayed frame. The sink pairs the delayed crops with their source times in order. The average frame rate sizes the smoothing window. H.264 frame reordering is disabled because a gap near EOF can otherwise leave the MP4 track shorter than the final frame. Verify decoded timestamps, final duration, and audio offsets. Use a local SRT for caption tests to avoid invoking transcription.
 
