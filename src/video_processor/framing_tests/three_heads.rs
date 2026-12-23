@@ -317,14 +317,19 @@ fn held_unequal_split_stays_when_no_other_layout_avoids_the_repeat() {
     let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
     // Halves would become a single crop and drop two people of similar size.
     let similar = frame([62., 96., 132.], [13., 28., 12.], Layout::SingleLeft);
+    // Leaning in crosses the size limit for a fresh choice, and back.
+    let leaning = frame([62., 96., 132.], [13., 32., 12.], Layout::SingleLeft);
     // Halves would repeat the middle face instead.
     let dominant = frame([83., 138., 182.], [32., 28., 12.], Layout::SingleLeft);
-    for after in [similar, dominant] {
-        let after = Frame {
-            shown_twice: Some(0),
-            ..after
-        };
-        check(1, &[vec![before; 10], vec![after; 10]].concat());
+    let [similar, leaning, dominant] = [similar, leaning, dominant].map(|after| Frame {
+        shown_twice: Some(0),
+        ..after
+    });
+    for after in [
+        [similar, leaning, similar].map(|frame| [frame; 4]).concat(),
+        vec![dominant; 10],
+    ] {
+        check(1, &[vec![before; 10], after].concat());
     }
 }
 
@@ -332,12 +337,8 @@ fn held_unequal_split_stays_when_no_other_layout_avoids_the_repeat() {
 fn held_unequal_split_that_repeats_a_face_gives_way_to_todays_halves() {
     let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
     // Both unequal splits repeat a face, but halves show each face once.
-    let halves = frame([60., 102., 132.], [12., 12., 10.], Layout::Halves(1));
-    // Halves would be near duplicates, which become a single crop.
-    let single = frame([62., 96., 132.], [12., 32., 12.], Layout::Together);
-    for after in [halves, single] {
-        check(1, &[vec![before; 10], vec![after; 10]].concat());
-    }
+    let after = frame([60., 102., 132.], [12., 12., 10.], Layout::Halves(1));
+    check(1, &[vec![before; 10], vec![after; 10]].concat());
 }
 
 #[test]

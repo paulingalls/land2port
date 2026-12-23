@@ -1,7 +1,6 @@
 use super::{
     CropArea, CropResult, calculate_bounding_box, calculate_crop_from_largest_head,
-    center_x_of_bbox, half_stack_dims, make_single_crop_centered, stacked_panes,
-    vertical_y_for_heads,
+    center_x_of_bbox, half_stack_dims, make_single_crop_centered, vertical_y_for_heads,
 };
 use usls::Hbb;
 
@@ -100,12 +99,7 @@ impl ThreeHeads {
                 }
             }
         };
-        // Near-duplicate halves become a single crop of the largest face. That
-        // suits one main subject, but drops people of similar size.
-        let halves_avoid_repeat = halves.1.separates() && halves.1.occupied
-            || !similar_sizes_and_spacing(sorted)
-                && stacked_panes::repeat_faces(&halves.1.panes[0], &halves.1.panes[1], heads);
-        let chosen = if chosen.1.repeats && halves_avoid_repeat {
+        let chosen = if chosen.1.repeats && halves.1.separates() && halves.1.occupied {
             &halves
         } else {
             chosen
