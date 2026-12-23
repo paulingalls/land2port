@@ -2,6 +2,23 @@
 
 `xp.py release stamp` writes this file from the notes in `changes/`.
 
+## 0.5.0
+
+With `--keep-text`, qualifying burned-in subtitles keep the full shot visible,
+including when they appear after a cut or disappear between lines of dialogue.
+
+Release steps: None.
+
+Three-person shots keep their split layout as face sizes and spacing change.
+When equal panes would show a face twice, the crop prefers a split that shows
+each person once.
+
+Release steps: None.
+
+Pre-push secret scans skip commits already published on the destination remote, including trunk commits merged into a branch.
+
+Release steps: None.
+
 ## 0.4.0
 
 `--keep-text` preserves and holds full-frame text graphics using CLIP ViT-B/32,
