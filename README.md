@@ -226,8 +226,9 @@ the unequal split when all three faces fit. If neither unequal arrangement can
 contain all three, the crop uses the standard equal panes.
 
 The chosen arrangement stays through small changes in face size and spacing.
-It can change when faces stop fitting or another unequal split can remove a
-duplicate. If one face is briefly lost, the usual two-face rule applies until
+It changes when faces stop fitting, or when it shows a face twice and another
+split shows each face once. If equal panes would be near duplicates of each
+other and one face dominates, a single crop replaces it. If one face is briefly lost, the usual two-face rule applies until
 the third face returns. The arrangement is remembered and checked again on
 return. Each cut starts a fresh choice.
 

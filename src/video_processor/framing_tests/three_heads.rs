@@ -310,11 +310,18 @@ fn held_unequal_split_changes_when_only_the_other_shows_each_face_once() {
     let after = frame([66., 96., 163.], [14., 12., 10.], Layout::SingleRight);
     check(1, &[vec![before; 10], vec![after; 10]].concat());
 
-    let both_repeat = Frame {
-        shown_twice: Some(0),
-        ..frame([60., 102., 132.], [12., 12., 10.], Layout::SingleLeft)
-    };
-    check(1, &[vec![before; 10], vec![both_repeat; 10]].concat());
+}
+
+#[test]
+fn held_unequal_split_that_repeats_a_face_gives_way_to_todays_halves() {
+    let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
+    // Both unequal splits repeat a face, but halves show each face once.
+    let halves = frame([60., 102., 132.], [12., 12., 10.], Layout::Halves(1));
+    // Halves would be near duplicates, which become a single crop.
+    let single = frame([62., 96., 132.], [12., 32., 12.], Layout::Together);
+    for after in [halves, single] {
+        check(1, &[vec![before; 10], vec![after; 10]].concat());
+    }
 }
 
 #[test]

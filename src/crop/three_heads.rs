@@ -1,6 +1,7 @@
 use super::{
     CropArea, CropResult, calculate_bounding_box, calculate_crop_from_largest_head,
-    center_x_of_bbox, half_stack_dims, make_single_crop_centered, vertical_y_for_heads,
+    center_x_of_bbox, half_stack_dims, make_single_crop_centered, stacked_panes,
+    vertical_y_for_heads,
 };
 use usls::Hbb;
 
@@ -99,6 +100,16 @@ impl ThreeHeads {
                 }
             }
         };
+        // Near-duplicate halves become a single crop of the largest face. That
+        // suits one main subject, but drops people of similar size.
+        let halves_avoid_repeat = halves.1.separates() && halves.1.occupied
+            || !similar_sizes_and_spacing(sorted)
+                && stacked_panes::repeat_faces(&halves.1.panes[0], &halves.1.panes[1], heads);
+        let chosen = if chosen.1.repeats && halves_avoid_repeat {
+            &halves
+        } else {
+            chosen
+        };
         self.0 = Some(chosen.0);
         let [top, bottom] = chosen.1.panes.clone();
         CropResult::Stacked(top, bottom)
@@ -109,6 +120,7 @@ struct Candidate {
     panes: [CropArea; 2],
     contains: bool,
     repeats: bool,
+    occupied: bool,
 }
 
 impl Candidate {
@@ -121,6 +133,7 @@ impl Candidate {
         let (width, height) = bounds;
         let mut contains = true;
         let mut repeats = false;
+        let mut shown = [false; 2];
         for (i, head) in heads.iter().enumerate() {
             let [top, bottom] = panes.each_ref().map(|pane| {
                 head.xmin().clamp(0., width) >= pane.x
@@ -134,11 +147,13 @@ impl Candidate {
                 None => top || bottom,
             };
             repeats |= top && bottom;
+            shown = [shown[0] || top, shown[1] || bottom];
         }
         Self {
             panes,
             contains,
             repeats,
+            occupied: shown == [true; 2],
         }
     }
 
