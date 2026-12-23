@@ -17,7 +17,7 @@ below. In particular, the YOLO-derived weights carry copyleft
 | `--keep-text` and `--prioritize-text` | PP-OCRv5 mobile detector | [usls hub](https://github.com/jamjamjon/assets/releases/tag/db), `db/ppocr-v5-mobile-fp16.onnx` | [PaddlePaddle PP-OCRv5_mobile_det](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det) | Apache-2.0 |
 | Effective `--keep-text` | CLIP ViT-B/32 quantized image encoder (89 MB) | [Xenova CLIP ONNX export](https://huggingface.co/Xenova/clip-vit-base-patch32), `onnx/vision_model_quantized.onnx` | [OpenAI CLIP ViT-B/32](https://huggingface.co/openai/clip-vit-base-patch32) | MIT |
 
-Notes
+Notes:
 
 - The [upstream Wholebody34 author](https://github.com/PINTO0309/PINTO_model_zoo/issues/497)
   confirms that the N weights were distilled from DINOv3. The DINOv3 license

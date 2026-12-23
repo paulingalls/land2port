@@ -260,6 +260,50 @@ fn joint_inference_is_demanded_once_and_cannot_carry_identity_across_a_cut() {
 }
 
 #[test]
+fn a_lost_face_does_not_take_a_neighbours_or_a_passing_head() {
+    let lost = face(90., 100., 28., 0.95);
+    let neighbour = face(112., 100., 28., 0.95);
+    let frames = [
+        Frame {
+            faces: vec![lost.clone(), neighbour.clone()],
+            ..Frame::default()
+        },
+        // The visible neighbour's head also covers the lost face's place.
+        Frame {
+            faces: vec![neighbour],
+            heads: vec![head(112., 100., 50.)],
+            ..Frame::default()
+        },
+        Frame {
+            faces: vec![lost],
+            cut: true,
+            ..Frame::default()
+        },
+        Frame {
+            heads: vec![head(90., 100., 50.)],
+            ..Frame::default()
+        },
+        // Someone much closer to the camera passes in front.
+        Frame {
+            heads: vec![head(95., 100., 110.)],
+            ..Frame::default()
+        },
+    ];
+    let simple = SimpleSmoothingVideoProcessor::new();
+    let (_, _, selected) = render(simple, 0, &[], &frames, |_| ());
+    assert_eq!(
+        selected,
+        [
+            vec![(90., 100.), (112., 100.)],
+            vec![(112., 100.)],
+            vec![(90., 100.)],
+            vec![(90., 100.)],
+            vec![],
+        ]
+    );
+}
+
+#[test]
 fn split_panes_move_and_keep_their_own_subject() {
     // A 16:9 split has less vertical room than the smoothing tolerance, so its
     // panes hold still even for visible faces. A 4:3 source leaves room to move.
