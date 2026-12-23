@@ -43,9 +43,16 @@ pub struct Args {
     #[argh(option, default = "1.0")]
     pub smooth_duration: f32,
 
-    /// object probability threshold
+    /// minimum confidence for new subjects (default 0.75). A matching face in
+    /// the same shot can continue at two thirds of this threshold, including
+    /// after a gap of up to 0.25 seconds measured from its last detection.
     #[argh(option, default = "0.75")]
     pub object_prob_threshold: f32,
+
+    /// disable the lower confidence threshold for followed faces and apply
+    /// the full threshold on every frame
+    #[argh(switch)]
+    pub no_follow: bool,
 
     /// drop detections smaller than this fraction of the largest detection's area
     /// (default 0.05, ~1/5 its linear size); filters incidental faces (book covers,

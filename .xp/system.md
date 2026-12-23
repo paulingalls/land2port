@@ -14,7 +14,10 @@ Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 (standard library only), ffmpeg and ffprobe. Always build with `--release`.
 
 **Flow**: `video_source` decodes with integer timestamps → YOLO detects →
-`CutDetector` reads source pixels → `still_faces` drops posters and may hold a
+`CutDetector` reads source pixels → `followed_faces` selects subjects. A new
+face needs the full threshold. A same-shot match can continue at two thirds of
+it, including after a source-time gap of up to 0.25 seconds. `--no-follow` and
+other objects use the full threshold each frame → `still_faces` drops posters and may hold a
 shot's opening → effective `--keep-text` checks OCR area without selected
 subjects, scores passing source frames with CLIP and confirms letterboxing per
 shot → `ShotTarget` calculates a `Single`, `Stacked` or `Resize` crop. It remembers a
