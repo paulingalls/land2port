@@ -15,7 +15,8 @@ With `--object face`, the crop now stays with a person when their face is lost.
   one that loses them for the fewest frames.
 - With `--use-stack-crop`, the default smoothing changes a single crop to a split
   mid-shot only when the split lasts for the whole look-ahead (one second by
-  default), apart from brief gaps. Brief splits no longer flash past.
+  default), apart from brief gaps. A shot can still open on a split of about a
+  second.
 
 The head and body rules run on CPU and CoreML. CUDA and TensorRT runs print one
 line saying they are off. CPU and CoreML runs load a second model (15 MB, Apache-2.0 and DINOv3
