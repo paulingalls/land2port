@@ -216,6 +216,27 @@ fn consecutive_observations_can_span_a_long_frame() {
 }
 
 #[test]
+fn a_faint_face_of_another_size_or_height_is_not_the_followed_one() {
+    let args = Args::from_args(&["land2port"], &[]).unwrap();
+    // Same column as the followed 24px face: matching, over twice the size, and below it.
+    let kept = [(24., 60.), (50., 60.), (24., 90.)].map(|(size, y)| {
+        let mut followed = FollowedFaces::new((1, 60).into());
+        let mut select = |pts, size: f32, y, score| {
+            let mut detection = usls::Y::default();
+            detection.hbbs.push(
+                usls::Hbb::from_xywh(65. - size / 2., y - size / 2., size, size)
+                    .with_name("face")
+                    .with_confidence(score),
+            );
+            followed.select(&detection, &args, pts, false).len()
+        };
+        assert_eq!(select(0, 24., 60., 0.9), 1);
+        select(1, size, y, 0.5)
+    });
+    assert_eq!(kept, [1, 0, 0]);
+}
+
+#[test]
 fn a_crossing_does_not_count_one_observation_twice() {
     let (faces, pictures) = scored(
         &["--use-stack-crop"],
