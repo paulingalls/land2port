@@ -7,7 +7,7 @@ use video_rs::ffmpeg::Rational;
 mod body;
 mod standout;
 
-use body::{BodySupport, containing, contains, unique};
+use body::{BodySupport, contains};
 use standout::Standout;
 
 pub(crate) fn enabled(args: &Args) -> bool {
@@ -29,7 +29,6 @@ struct Track {
     previous: Option<(Hbb, i64)>,
     head: Option<HeadSupport>,
     body: Option<BodySupport>,
-    on_body: bool,
 }
 
 struct HeadSupport {
@@ -57,7 +56,6 @@ impl Track {
             previous: previous.map(|track| (track.last, track.pts)),
             head,
             body: None,
-            on_body: false,
         }
     }
 
@@ -65,7 +63,7 @@ impl Track {
         let (offset, size) = if let Some(support) = self.head.take() {
             (support.offset, support.size)
         } else {
-            let (x, y) = if self.on_body {
+            let (x, y) = if self.on_body() {
                 // Move only as far as the head requires. Jumping to its centre
                 // would read as speed and project the subject across the frame.
                 (
@@ -106,12 +104,15 @@ impl Track {
         )
     }
 
+    fn on_body(&self) -> bool {
+        self.body.as_ref().is_some_and(BodySupport::is_carrying_track)
+    }
+
     fn with_body(mut self, mut support: BodySupport, body: &Hbb, pts: i64) -> Self {
         let last = support.advance(body);
         let head = self.head.take();
         let mut track = Self::observe(last, pts, Some(self), head);
         track.body = Some(support);
-        track.on_body = true;
         track
     }
 
@@ -292,7 +293,7 @@ impl FollowedFaces {
                 .any(|body| contains(body, (head.cx(), head.cy()), 0.));
             for (id, track) in self.tracks.iter().enumerate() {
                 let Some(track) = track else { continue };
-                if !(track.on_body && belongs_to_body)
+                if !(track.on_body() && belongs_to_body)
                     && track
                         .head
                         .as_ref()
@@ -326,104 +327,6 @@ impl FollowedFaces {
         heads.into_iter().flatten().collect()
     }
 
-    fn match_bodies(
-        &mut self,
-        bodies: &[Hbb],
-        heads: &[Hbb],
-        faces: &[Hbb],
-        pts: i64,
-        previous_pts: Option<i64>,
-    ) {
-        let matched_heads: Vec<_> = self
-            .tracks
-            .iter()
-            .map(|track| {
-                track
-                    .as_ref()
-                    .filter(|track| track.pts == pts)
-                    .and_then(|track| track.head.as_ref())
-                    .map(|head| head.observed.clone())
-            })
-            .collect();
-        let claims: Vec<_> = self
-            .tracks
-            .iter()
-            .zip(&matched_heads)
-            .map(|(track, head)| {
-                let track = track.as_ref()?;
-                if let Some(head) = head {
-                    containing(bodies, (head.cx(), head.cy()), 0.)
-                } else if Some(track.pts) != previous_pts {
-                    None
-                } else if let Some(support) = &track.body {
-                    support.matching(bodies)
-                } else {
-                    containing(bodies, track.expected_center(pts), track.last.height())
-                }
-            })
-            .collect();
-
-        for (id, claim) in claims.iter().enumerate() {
-            let Some(mut track) = self.tracks[id].take() else {
-                continue;
-            };
-            let Some(index) = *claim else {
-                track.body = None;
-                track.on_body = false;
-                self.tracks[id] = Some(track);
-                continue;
-            };
-            let body = &bodies[index];
-            // Even a face or head in several boxes reserves each of those boxes.
-            let holds =
-                |observation: &Hbb| contains(body, (observation.cx(), observation.cy()), 0.);
-            let visible = faces.iter().filter(|face| holds(face)).collect::<Vec<_>>();
-            let taken_by_head = matched_heads
-                .iter()
-                .enumerate()
-                .any(|(other, head)| other != id && head.as_ref().is_some_and(holds));
-            let contested = claims
-                .iter()
-                .enumerate()
-                .any(|(other, &claim)| other != id && claim == Some(index));
-            if track.on_body
-                && !taken_by_head
-                && !contested
-                && let [face] = visible.as_slice()
-                && containing(bodies, (face.cx(), face.cy()), 0.) == Some(index)
-            {
-                continue;
-            }
-            // A first claim rests on position alone, so a head that did not match
-            // this track marks the body as someone else's.
-            let shows_other_head =
-                track.pts != pts && track.body.is_none() && heads.iter().any(holds);
-            if taken_by_head || contested || shows_other_head || !visible.is_empty() {
-                track.body = None;
-                track.on_body = false;
-            } else if track.pts == pts {
-                track.body = Some(BodySupport::new(body, &track.last));
-            } else if track.on_body
-                && let Some(head) = unique(heads.iter().filter(|head| {
-                    containing(bodies, (head.cx(), head.cy()), 0.) == Some(index)
-                        && track
-                            .head
-                            .as_ref()
-                            .is_none_or(|last| comparable_size(&last.observed, head))
-                }))
-            {
-                track = track.with_head(head.clone(), pts);
-                track.body = Some(BodySupport::new(body, &track.last));
-            } else {
-                let support = track
-                    .body
-                    .take()
-                    .unwrap_or_else(|| BodySupport::new(body, &track.last));
-                track = track.with_body(support, body, pts);
-            }
-            self.tracks[id] = Some(track);
-        }
-    }
 }
 
 fn sort_matches(matches: &mut [(bool, f32, usize, usize)]) {
