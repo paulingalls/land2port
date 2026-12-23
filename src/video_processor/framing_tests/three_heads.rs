@@ -348,7 +348,7 @@ fn held_unequal_split_stays_when_no_other_layout_avoids_the_repeat() {
     let leaning = frame([62., 96., 132.], [13., 32., 12.], Layout::SingleLeft);
     // Halves would repeat the middle face instead.
     let dominant = Frame {
-        heights: [20., 10., 10.],
+        heights: [32., 10., 10.],
         ..frame([83., 138., 182.], [32., 28., 12.], Layout::SingleLeft)
     };
     let [similar, leaning, dominant] = [similar, leaning, dominant].map(|after| Frame {
@@ -368,10 +368,24 @@ fn held_unequal_split_that_shows_each_face_once_outlasts_a_dominant_face() {
     let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
     // Halves would be near duplicates, which become a single crop.
     let dominant = Frame {
-        heights: [40., 12., 20.],
+        heights: [48., 12., 20.],
         ..frame([28., 97., 113.], [16., 10., 12.], Layout::SingleLeft)
     };
     check(1, &[vec![before; 10], vec![dominant; 10]].concat());
+}
+
+#[test]
+fn a_held_split_keeps_two_large_faces_when_the_third_shrinks() {
+    let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
+    let [two_large, third_smaller] = [6., 4.].map(|height| Frame {
+        heights: [22., 10., height],
+        shown_twice: Some(0),
+        ..frame([62., 96., 132.], [13., 28., 12.], Layout::SingleLeft)
+    });
+    check(
+        1,
+        &[vec![before; 10], vec![two_large; 6], vec![third_smaller; 6]].concat(),
+    );
 }
 
 #[test]

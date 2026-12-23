@@ -228,8 +228,8 @@ contain all three, the crop uses the standard equal panes.
 The chosen arrangement stays through small changes in face size and spacing.
 It changes when faces stop fitting, or when it shows a face twice and another
 split shows each face once. If it shows a face twice, equal panes would be near
-duplicates of each other, and one face has over five times the area of the
-smallest, a single crop replaces it. If one face is briefly lost, the usual
+duplicates of each other, and one face has over three times the area of each
+other face, a single crop replaces it. If one face is briefly lost, the usual
 two-face rule applies until the third face returns. The arrangement is
 remembered and checked again on return. Each cut starts a fresh choice.
 

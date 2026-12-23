@@ -5,11 +5,10 @@ use super::{
 };
 use usls::Hbb;
 
-const SIMILAR_SIZE: f32 = 2.5;
 // Near-duplicate halves become a single crop of the largest face, which drops
-// the other two people. Seated people leaning in cross SIMILAR_SIZE, so leaving
-// a held split for that crop takes a clear main subject.
-const DOMINANT_SIZE: f32 = 2.0 * SIMILAR_SIZE;
+// the other two people, so leaving a held split for that crop takes a clear main
+// subject. Someone leaning in can reach two and a half times the next face.
+const MAIN_SUBJECT_SIZE: f32 = 3.0;
 
 #[derive(Clone, Copy)]
 enum Arrangement {
@@ -107,7 +106,7 @@ impl ThreeHeads {
             }
         };
         let halves_avoid_repeat = halves.1.separates() && halves.1.occupied
-            || size_ratio(sorted) > DOMINANT_SIZE
+            || has_main_subject(sorted)
                 && stacked_panes::repeat_faces(&halves.1.panes[0], &halves.1.panes[1], heads);
         let chosen = if chosen.1.repeats && halves_avoid_repeat {
             &halves
@@ -167,17 +166,18 @@ impl Candidate {
 }
 
 fn similar_sizes_and_spacing([left, middle, right]: [&Hbb; 3]) -> bool {
-    let spacing1 = middle.cx() - left.cx();
-    let spacing2 = right.cx() - middle.cx();
-    size_ratio([left, middle, right]) <= SIMILAR_SIZE
-        && spacing1.max(spacing2) / spacing1.min(spacing2) <= 2.0
-}
-
-fn size_ratio(heads: [&Hbb; 3]) -> f32 {
-    let areas = heads.map(area);
+    let areas = [left, middle, right].map(area);
     let min_area = areas.iter().fold(f32::MAX, |a, &b| a.min(b));
     let max_area = areas.iter().fold(f32::MIN, |a, &b| a.max(b));
-    max_area / min_area
+    let spacing1 = middle.cx() - left.cx();
+    let spacing2 = right.cx() - middle.cx();
+    max_area / min_area <= 2.5 && spacing1.max(spacing2) / spacing1.min(spacing2) <= 2.0
+}
+
+fn has_main_subject(heads: [&Hbb; 3]) -> bool {
+    let mut areas = heads.map(area);
+    areas.sort_by(f32::total_cmp);
+    areas[2] > MAIN_SUBJECT_SIZE * areas[1]
 }
 
 fn area(head: &Hbb) -> f32 {
