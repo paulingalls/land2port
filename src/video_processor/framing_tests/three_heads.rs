@@ -216,9 +216,10 @@ fn spacing_and_end_area_changes_keep_the_arrangement() {
         &[vec![start; 10], vec![spacing; 10], vec![area; 10]].concat(),
     );
 
-    let halves = frame([30., 68., 163.], [12., 16., 10.], Layout::Halves(2));
+    // The unequal split would also show each face once, so only spacing rules it out.
+    let halves = frame([40., 76., 156.], [12., 16., 10.], Layout::Halves(2));
     let even = Frame {
-        centres: [30., 78., 163.],
+        centres: [40., 81., 156.],
         ..halves
     };
     check(1, &[vec![halves; 10], vec![even; 10]].concat());
@@ -309,7 +310,22 @@ fn held_unequal_split_changes_when_only_the_other_shows_each_face_once() {
     let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
     let after = frame([66., 96., 163.], [14., 12., 10.], Layout::SingleRight);
     check(1, &[vec![before; 10], vec![after; 10]].concat());
+}
 
+#[test]
+fn held_unequal_split_stays_when_no_other_layout_avoids_the_repeat() {
+    let before = frame([40., 96., 152.], [12., 16., 10.], Layout::SingleLeft);
+    // Halves would become a single crop and drop two people of similar size.
+    let similar = frame([62., 96., 132.], [13., 28., 12.], Layout::SingleLeft);
+    // Halves would repeat the middle face instead.
+    let dominant = frame([83., 138., 182.], [32., 28., 12.], Layout::SingleLeft);
+    for after in [similar, dominant] {
+        let after = Frame {
+            shown_twice: Some(0),
+            ..after
+        };
+        check(1, &[vec![before; 10], vec![after; 10]].concat());
+    }
 }
 
 #[test]
