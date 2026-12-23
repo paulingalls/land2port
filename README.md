@@ -213,15 +213,15 @@ opens centred, and text graphics can still use the full frame.
   second. Vertically adjacent lines with a common horizontal centre and
   different left edges qualify when both positions hold across three
   consecutive samples. The centre can be off to one side of the frame.
-  A single line can also qualify by matching either line of a confirmed pair
-  in both position coordinates anywhere in the same clip.
+  Once a pair is confirmed, one sample is enough anywhere in the same clip for
+  a single line, or for both lines of a pair, at the confirmed positions.
 - A qualifying shot is letterboxed from its cut through its end, including
   subtitle gaps and late arrivals, even with a selected subject. A two-line
-  position held for under about two seconds in every shot stays cropped when
-  a subject is present. Successive subtitles can hold the same position.
+  position that no shot in the clip holds for about two seconds stays cropped
+  when a subject is present. Successive subtitles can hold the same position.
   For other sources the converter prints a skip message and continues with
-  the graphics check. In a 10-second 1080p CPU run, the scan took about
-  1.7 seconds, including 0.46 seconds for ten OCR calls.
+  the graphics check. On real 1080p footage with CoreML, the scan took
+  5% to 18% of the conversion, usually about 12%.
 - `--prioritize-text` uses the PaddleOCR thresholds frame by frame, including
   frames with selected subjects. It takes precedence when both flags are set.
 - Effective `--keep-text` loads the quantized CLIP image encoder at startup.

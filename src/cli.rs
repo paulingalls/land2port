@@ -76,10 +76,10 @@ pub struct Args {
     /// letterbox confirmed graphics without subjects and whole shots with burned-in
     /// subtitles. Before converting local regular files, sample low text about
     /// once per second and at cuts. A centred pair with different left edges
-    /// must hold for three samples (about two seconds), or a single line must
-    /// match a confirmed pair's line anywhere in the clip. Other sources skip
-    /// the subtitle scan. The scan took about 1.7 seconds for a 10-second 1080p
-    /// CPU fixture. --prioritize-text overrides this mode.
+    /// must hold for three samples (about two seconds), or a line or pair must
+    /// match a confirmed pair's position anywhere in the clip. Other sources
+    /// skip the subtitle scan, which usually takes about a tenth of the
+    /// conversion. --prioritize-text overrides this mode.
     #[argh(switch)]
     pub keep_text: bool,
 

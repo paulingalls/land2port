@@ -148,7 +148,12 @@ fn straps_transient_pairs_cut_pairs_and_drifting_pairs_stay_cropped() {
                 false,
                 &[vec![line(0.65, 0.80, 0.32), line(0.60, 0.86, 0.22)]],
             ),
-            ("one sample", false, &[vec![], pair(0.65), vec![]]),
+            ("one sample", false, &[vec![], pair(0.47), vec![]]),
+            (
+                "one sample with only one confirmed line",
+                false,
+                &[vec![line(0.65, 0.80, 0.32), line(0.65, 0.74, 0.24)]],
+            ),
             ("two samples", false, &[pair(0.37), pair(0.37)]),
             (
                 "miss between samples",
@@ -190,7 +195,8 @@ fn a_shot_shorter_than_the_sampling_interval_is_read_at_its_cut() {
                 &[pair(0.65), pair(0.65), pair(0.65)],
             ),
             ("brief line", true, &[vec![line(0.65, 0.86, 0.32)]]),
+            ("brief pair", true, &[pair(0.65)]),
         ],
-        Some(&[0., 1., 2., 2.5]),
+        Some(&[0., 1., 2., 2.5, 3.]),
     );
 }

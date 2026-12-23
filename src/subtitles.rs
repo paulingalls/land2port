@@ -54,7 +54,9 @@ impl Pair {
 
 #[derive(Default)]
 struct ShotEvidence {
-    singles: Vec<Centre>,
+    // Lines that count only at positions a confirmed pair holds. A line on its
+    // own fills both places.
+    candidates: Vec<Pair>,
     confirmed: bool,
 }
 
@@ -121,9 +123,14 @@ impl Scan {
 
         // A transient pair or strap cannot qualify through just one of its lines.
         if !shot.confirmed {
-            for (line, grouped) in lines.into_iter().zip(grouped) {
-                if !grouped && shot.singles.last() != Some(&line.centre) {
-                    shot.singles.push(line.centre);
+            let singles = lines
+                .into_iter()
+                .zip(grouped)
+                .filter(|(_, grouped)| !grouped)
+                .map(|(line, _)| Pair(line.centre, line.centre));
+            for candidate in singles.chain(pairs.iter().copied()) {
+                if shot.candidates.last() != Some(&candidate) {
+                    shot.candidates.push(candidate);
                 }
             }
         }
@@ -133,7 +140,7 @@ impl Scan {
                     self.anchors.extend([start.0, start.1]);
                 }
                 shot.confirmed = true;
-                shot.singles = Vec::new();
+                shot.candidates = Vec::new();
             }
         }
         self.steady_starts.clear();
@@ -152,18 +159,22 @@ impl Scan {
         self.anchors
             .sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         self.anchors.dedup();
+        let anchored = |line: Centre| {
+            let first = self.anchors.partition_point(|a| a.0 < line.0 - STEADY);
+            self.anchors[first..]
+                .iter()
+                .take_while(|a| a.0 <= line.0 + STEADY)
+                .any(|&anchor| line.matches(anchor))
+        };
         let subtitled = self
             .shots
-            .into_iter()
+            .iter()
             .map(|shot| {
                 shot.confirmed
-                    || shot.singles.iter().any(|&line| {
-                        let first = self.anchors.partition_point(|a| a.0 < line.0 - STEADY);
-                        self.anchors[first..]
-                            .iter()
-                            .take_while(|a| a.0 <= line.0 + STEADY)
-                            .any(|&anchor| line.matches(anchor))
-                    })
+                    || shot
+                        .candidates
+                        .iter()
+                        .any(|pair| anchored(pair.0) && anchored(pair.1))
             })
             .collect();
         ShotLayouts { subtitled, shot: 0 }

@@ -24,11 +24,11 @@ shot → `crop::calculate_crop` returns `Single`, `Stacked` or `Resize`
 Before conversion, effective `--keep-text` scans local regular files for burned-in
 subtitles. `subtitles` uses source cuts and OCR of the lower 40% at each cut and
 about once per source second. A centred pair with staggered left edges must hold
-for three consecutive samples (about two seconds). A single line can match
-either confirmed position anywhere in the clip. Confirmed shots letterbox from
+for three consecutive samples (about two seconds). A single line, or
+both lines of a pair, can match confirmed positions in one sample anywhere in the clip. Confirmed shots letterbox from
 cut to end, including late arrivals and gaps. Other sources skip the scan with
-a message. `--prioritize-text` disables it. On the 300-frame 1080p CPU fixture,
-`subtitle_scan` took 1.7 seconds including 0.46 seconds in `subtitle_ocr`.
+a message. `--prioritize-text` disables it. On 15 real clips with CoreML,
+`subtitle_scan` took 5% to 18% of the conversion, mostly decoding.
 The sink records caption placement changes on that clock using the seam reported
 by the renderer. `caption_layout` splits converted ASS cues at those changes.
 With either caption flag, `main.rs` extracts aligned audio, burns in captions
