@@ -192,7 +192,6 @@ impl FollowedFaces {
         if !self.face_seen && !candidates.is_empty() {
             self.face_seen = true;
             self.tracks.clear();
-            self.standout.clear();
         }
 
         let mut matches = Vec::new();
