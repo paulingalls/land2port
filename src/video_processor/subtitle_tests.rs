@@ -106,6 +106,11 @@ fn off_centre_pair_supplies_anchors_to_earlier_and_later_shots() {
                 false,
                 &[vec![line(0.43, 0.80, 0.24)]],
             ),
+            (
+                "same centre, different height",
+                false,
+                &[vec![line(0.65, 0.70, 0.24)]],
+            ),
         ],
         None,
     );
@@ -116,6 +121,7 @@ fn straps_transient_pairs_cut_pairs_and_drifting_pairs_stay_cropped() {
     let strap = vec![line(0.36, 0.80, 0.32), line(0.32, 0.86, 0.24)];
     // The nearly centred strap shares a left edge and would pass the centre check.
     let nearly_centred_strap = vec![line(0.36, 0.80, 0.32), line(0.35, 0.86, 0.30)];
+    let apart = vec![line(0.40, 0.66, 0.32), line(0.40, 0.86, 0.24)];
     check_shots(
         &[
             (
@@ -150,7 +156,12 @@ fn straps_transient_pairs_cut_pairs_and_drifting_pairs_stay_cropped() {
                 &[pair(0.40), pair(0.40), vec![], pair(0.40)],
             ),
             ("first half of cut", false, &[pair(0.43), pair(0.43)]),
-            ("second half of cut", false, &[pair(0.43)]),
+            ("second half of cut", false, &[pair(0.43), pair(0.43)]),
+            (
+                "centred lines too far apart",
+                false,
+                &[apart.clone(), apart.clone(), apart],
+            ),
             ("slow drift", false, &[pair(0.51), pair(0.514), pair(0.518)]),
         ],
         None,
@@ -166,5 +177,20 @@ fn uneven_frame_times_cannot_confirm_a_pair_seen_for_under_two_seconds() {
             &[vec![], pair(0.65), pair(0.65), pair(0.65), vec![]],
         )],
         Some(&[0., 1.75, 2., 3., 4.]),
+    );
+}
+
+#[test]
+fn a_shot_shorter_than_the_sampling_interval_is_read_at_its_cut() {
+    check_shots(
+        &[
+            (
+                "confirmed pair",
+                true,
+                &[pair(0.65), pair(0.65), pair(0.65)],
+            ),
+            ("brief line", true, &[vec![line(0.65, 0.86, 0.32)]]),
+        ],
+        Some(&[0., 1., 2., 2.5]),
     );
 }

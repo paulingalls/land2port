@@ -29,7 +29,7 @@ pub(crate) struct Line {
 
 impl Line {
     fn eligible(self) -> bool {
-        self.centre.1 >= 0.6 && self.width >= 0.06 && (0.025..=0.12).contains(&self.height)
+        self.width >= 0.06 && (0.025..=0.12).contains(&self.height)
     }
 
     fn adjacent(self, lower: Self) -> bool {
