@@ -38,7 +38,7 @@ CPU and CoreML face following also load DEIMv2-Wholebody34 N from the
 at startup. After face matching, it runs only when a followed face is missing.
 `followed_faces.rs` carries a face-sized box via a matched head,
 or via its associated body when both the face and head are missing. Body motion
-uses shared travel across successive box edges. A missed or contested body
+uses travel shared by both edges since the reference box. A missed or contested body
 ends body support until the face or head returns. `joint_model.rs` owns loading, errors and
 inference. The model uses Apache-2.0 and the DINOv3 license (see `NOTICE.md`).
 CUDA and TensorRT disable this fallback before provider setup. `--no-follow`

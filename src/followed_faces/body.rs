@@ -3,6 +3,7 @@ use usls::Hbb;
 pub(super) struct BodySupport {
     centre: (f32, f32),
     face: Hbb,
+    reference: Hbb,
     last: Hbb,
 }
 
@@ -29,6 +30,7 @@ impl BodySupport {
         Self {
             centre: (face.cx(), face.cy()),
             face: face.clone(),
+            reference: body.clone(),
             last: body.clone(),
         }
     }
@@ -42,14 +44,19 @@ impl BodySupport {
     }
 
     pub(super) fn advance(&mut self, body: &Hbb) -> Hbb {
-        // Measure successive boxes so a limb extended after a move cannot undo it.
-        self.centre.0 += shared_travel(
-            body.xmin() - self.last.xmin(),
-            body.xmax() - self.last.xmax(),
+        // Each edge places the face where it stood at the reference. Move only
+        // when both places lie to one side: a limb shifts one edge, and summing
+        // per-frame travel would lose motion whenever the edges take turns.
+        let (face, from) = (&self.face, &self.reference);
+        self.centre.0 = towards(
+            self.centre.0,
+            face.cx() + body.xmin() - from.xmin(),
+            face.cx() + body.xmax() - from.xmax(),
         );
-        self.centre.1 += shared_travel(
-            body.ymin() - self.last.ymin(),
-            body.ymax() - self.last.ymax(),
+        self.centre.1 = towards(
+            self.centre.1,
+            face.cy() + body.ymin() - from.ymin(),
+            face.cy() + body.ymax() - from.ymax(),
         );
         self.last = body.clone();
         self.face.clone().with_cxcywh(
@@ -61,10 +68,6 @@ impl BodySupport {
     }
 }
 
-fn shared_travel(first: f32, second: f32) -> f32 {
-    if first.is_sign_positive() == second.is_sign_positive() {
-        first.signum() * first.abs().min(second.abs())
-    } else {
-        0.
-    }
+fn towards(centre: f32, first: f32, second: f32) -> f32 {
+    centre.clamp(first.min(second), first.max(second))
 }

@@ -123,6 +123,30 @@ fn a_stretched_limb_does_not_pan() {
 }
 
 #[test]
+fn a_walking_body_keeps_the_crop_when_its_edges_take_turns() {
+    let frames: Vec<_> = (0..60)
+        .map(|i| {
+            let mut frame = moving_body(i);
+            if i >= 12 {
+                let step = (i - 12).min(35);
+                let left = 36. + (step / 2 * 8) as f32;
+                let right = 104. + (step.div_ceil(2) * 8) as f32;
+                frame.bodies = vec![person(left, 93., right, 173.)];
+            }
+            frame
+        })
+        .collect();
+    let (_, _, selected) = render(
+        SimpleSmoothingVideoProcessor::new(),
+        0,
+        &[],
+        &frames,
+        |_| (),
+    );
+    assert!((selected[59][0].0 - 210.).abs() < 9., "{:?}", selected[59]);
+}
+
+#[test]
 fn a_crossing_body_does_not_take_the_crop() {
     for reverse in [false, true] {
         let frames: Vec<_> = (0..95)
@@ -298,4 +322,27 @@ fn a_body_already_supporting_another_head_cannot_carry_the_missing_face() {
         |_| (),
     );
     assert_eq!(selected[1], vec![(105., 80.)]);
+}
+
+#[test]
+fn a_body_showing_an_unfollowed_head_cannot_carry_the_missing_face() {
+    let frames = [
+        Frame {
+            faces: vec![face(100., 80., 24., 0.95)],
+            ..Frame::default()
+        },
+        Frame {
+            heads: vec![head(118., 40., 28.)],
+            bodies: vec![person(76., 25., 144., 173.)],
+            ..Frame::default()
+        },
+    ];
+    let (_, _, selected) = render(
+        SimpleSmoothingVideoProcessor::new(),
+        0,
+        &[],
+        &frames,
+        |_| (),
+    );
+    assert!(selected[1].is_empty(), "{:?}", selected[1]);
 }

@@ -351,7 +351,11 @@ impl FollowedFaces {
             {
                 continue;
             }
-            if taken_by_head || contested || !visible.is_empty() {
+            // A first claim rests on position alone, so a head that did not match
+            // this track marks the body as someone else's.
+            let shows_other_head =
+                track.pts != pts && track.body.is_none() && heads.iter().any(holds);
+            if taken_by_head || contested || shows_other_head || !visible.is_empty() {
                 track.body = None;
                 track.on_body = false;
             } else if track.pts == pts {
