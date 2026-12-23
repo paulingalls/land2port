@@ -35,8 +35,12 @@ Landscape-to-portrait (9:16) video converter: YOLO object detection → crop cal
 
 CPU and CoreML face following also load DEIMv2-Wholebody34 N from the
 [repackaged PINTO model zoo 472 export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
-at startup. After face matching, it runs only when a followed face is missing.
-`followed_faces.rs` carries a face-sized box via a matched head,
+at startup. After face matching, it runs when a followed subject is missing
+or until the first face qualifies in the shot. Before that face, a lone or
+dominant head inside a detected body can start a track after a quarter second
+of consecutive observations. The first qualifying face takes over and a cut
+reopens admission. Head-started tracks leave the `--keep-text` graphic decision
+unchanged. `followed_faces.rs` carries a face-sized box via a matched head,
 or via its associated body when both the face and head are missing. Body motion
 uses travel shared by both edges since the reference box. A missed or contested body
 ends body support until the face or head returns. `joint_model.rs` owns loading, errors and

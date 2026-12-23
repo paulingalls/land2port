@@ -13,6 +13,14 @@ pub(crate) fn enabled(args: &Args) -> bool {
     args.keep_text && !args.prioritize_text
 }
 
+pub(crate) fn has_subject(frame: &DetectedFrame, args: &Args) -> bool {
+    // A track started from behind can be a printed person on a graphic.
+    frame
+        .crop_objects(args)
+        .into_iter()
+        .any(|object| args.object != "face" || object.name() != Some("head"))
+}
+
 pub(crate) struct Graphics(Runtime<DINO>);
 
 impl Graphics {
@@ -129,7 +137,7 @@ impl GraphicShot {
             self.is_graphic = false;
         }
 
-        let evidence = if !frame.crop_objects(args).is_empty() {
+        let evidence = if has_subject(&frame, args) {
             Evidence::Subject
         } else if text_area_passes && classify(&frame.image)? >= 0.5 {
             Evidence::Graphic
