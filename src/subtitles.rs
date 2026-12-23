@@ -2,14 +2,19 @@ use crate::cli::Args;
 use crate::image::CutDetector;
 use crate::video_source::VideoSource;
 use crate::{inference, metrics};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use image::imageops::{FilterType, crop_imm, resize};
+use std::ops::Range;
 use std::path::Path;
 use usls::{Config, DType, Image, Model, models::DB};
 
 const SCAN_WIDTH: u32 = 960;
 const STEADY: f32 = 0.006;
 const CENTRED: f32 = 0.012;
+// Wipes and dissolves join separate shots without a cut, so a longer stretch
+// without subtitles gets ordinary framing. OCR can miss lines for 11 seconds in
+// shots that are subtitled throughout.
+const LONGEST_GAP: f64 = 15.;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Centre(pub(crate) f32, pub(crate) f32);
@@ -52,17 +57,25 @@ impl Pair {
     }
 }
 
-#[derive(Default)]
-struct ShotEvidence {
+struct Sample {
+    frame: usize,
+    time: f64,
     // Lines that count only at positions a confirmed pair holds. A line on its
     // own fills both places.
     candidates: Vec<Pair>,
-    confirmed: bool,
+}
+
+struct Shot {
+    frame: usize,
+    time: f64,
+    samples: Vec<Sample>,
 }
 
 pub(crate) struct Scan {
+    frame: usize,
+    time: f64,
     next_sample: f64,
-    shots: Vec<ShotEvidence>,
+    shots: Vec<Shot>,
     previous: Vec<Pair>,
     // Starts of two-sample runs. Compare the third sample to the start so
     // gradual drift cannot qualify as stationary.
@@ -73,8 +86,10 @@ pub(crate) struct Scan {
 impl Scan {
     pub(crate) fn new() -> Self {
         Self {
+            frame: 0,
+            time: 0.,
             next_sample: 0.,
-            shots: vec![ShotEvidence::default()],
+            shots: Vec::new(),
             previous: Vec::new(),
             steady_starts: Vec::new(),
             anchors: Vec::new(),
@@ -87,8 +102,15 @@ impl Scan {
         cut: bool,
         ocr: impl FnOnce() -> Result<Vec<Line>>,
     ) -> Result<()> {
-        if cut {
-            self.shots.push(ShotEvidence::default());
+        let frame = self.frame;
+        self.frame += 1;
+        self.time = time;
+        if cut || frame == 0 {
+            self.shots.push(Shot {
+                frame,
+                time,
+                samples: Vec::new(),
+            });
             self.previous.clear();
             self.steady_starts.clear();
             self.next_sample = time;
@@ -101,7 +123,6 @@ impl Scan {
         let mut lines = ocr()?;
         lines.retain(|line| line.eligible());
         lines.sort_unstable_by(|a, b| a.centre.1.total_cmp(&b.centre.1));
-        let shot = self.shots.last_mut().unwrap();
         let mut pairs = Vec::new();
         let mut grouped = vec![false; lines.len()];
         for (index, &upper) in lines.iter().enumerate() {
@@ -122,25 +143,23 @@ impl Scan {
         }
 
         // A transient pair or strap cannot qualify through just one of its lines.
-        if !shot.confirmed {
-            let singles = lines
-                .into_iter()
-                .zip(grouped)
-                .filter(|(_, grouped)| !grouped)
-                .map(|(line, _)| Pair(line.centre, line.centre));
-            for candidate in singles.chain(pairs.iter().copied()) {
-                if shot.candidates.last() != Some(&candidate) {
-                    shot.candidates.push(candidate);
-                }
-            }
-        }
+        let candidates = lines
+            .into_iter()
+            .zip(grouped)
+            .filter(|(_, grouped)| !grouped)
+            .map(|(line, _)| Pair(line.centre, line.centre))
+            .chain(pairs.iter().copied())
+            .collect();
+        self.shots.last_mut().unwrap().samples.push(Sample {
+            frame,
+            time,
+            candidates,
+        });
         for &start in &self.steady_starts {
             if pairs.iter().any(|&pair| start.matches(pair)) {
                 if self.anchors.last_chunk::<2>() != Some(&[start.0, start.1]) {
                     self.anchors.extend([start.0, start.1]);
                 }
-                shot.confirmed = true;
-                shot.candidates = Vec::new();
             }
         }
         self.steady_starts.clear();
@@ -166,33 +185,68 @@ impl Scan {
                 .take_while(|a| a.0 <= line.0 + STEADY)
                 .any(|&anchor| line.matches(anchor))
         };
-        let subtitled = self
-            .shots
-            .iter()
-            .map(|shot| {
-                shot.confirmed
-                    || shot
-                        .candidates
-                        .iter()
-                        .any(|pair| anchored(pair.0) && anchored(pair.1))
-            })
-            .collect();
-        ShotLayouts { subtitled, shot: 0 }
+        let subtitled = |sample: &Sample| {
+            sample
+                .candidates
+                .iter()
+                .any(|pair| anchored(pair.0) && anchored(pair.1))
+        };
+        let mut spans: Vec<Range<usize>> = Vec::new();
+        for (index, shot) in self.shots.iter().enumerate() {
+            let (end, end_time) = self
+                .shots
+                .get(index + 1)
+                .map_or((self.frame, self.time), |next| (next.frame, next.time));
+            let mut found = false;
+            // Everything in the shot before this point already has its layout.
+            let (mut settled, mut settled_time) = (shot.frame, shot.time);
+            for (index, sample) in shot.samples.iter().enumerate() {
+                if !subtitled(sample) {
+                    continue;
+                }
+                let start = if sample.time - settled_time > LONGEST_GAP {
+                    // The line can appear at any time after the sample before it.
+                    shot.samples[index - 1].frame
+                } else {
+                    settled
+                };
+                (settled, settled_time) = shot
+                    .samples
+                    .get(index + 1)
+                    .map_or((end, end_time), |next| (next.frame, next.time));
+                spans.push(start..settled);
+                found = true;
+            }
+            if found && end_time - settled_time <= LONGEST_GAP {
+                spans.push(settled..end);
+            }
+        }
+        ShotLayouts {
+            spans,
+            frames: self.frame,
+            next: 0,
+        }
     }
 }
 
 pub(crate) struct ShotLayouts {
-    subtitled: Vec<bool>,
-    shot: usize,
+    // In source order, without overlaps.
+    spans: Vec<Range<usize>>,
+    frames: usize,
+    next: usize,
 }
 
 impl ShotLayouts {
-    pub(crate) fn letterbox(&mut self, cut: bool) -> Result<bool> {
-        self.shot += usize::from(cut);
-        self.subtitled
-            .get(self.shot)
-            .copied()
-            .context("subtitle scan missed a shot")
+    /// Whether the next frame, in source order, needs the whole picture.
+    pub(crate) fn letterbox(&mut self) -> Result<bool> {
+        let frame = self.next;
+        ensure!(frame < self.frames, "subtitle scan missed frame {frame}");
+        self.next += 1;
+        let span = self.spans.partition_point(|span| span.end <= frame);
+        Ok(self
+            .spans
+            .get(span)
+            .is_some_and(|span| span.contains(&frame)))
     }
 }
 

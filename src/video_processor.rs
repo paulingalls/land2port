@@ -114,7 +114,7 @@ fn observe_text(model: &mut usls::Runtime<DB>, image: &usls::Image, args: &Args)
 }
 
 fn apply_subtitle_layout(ready: &mut GraphicFrame, layouts: &mut ShotLayouts) -> Result<()> {
-    ready.is_graphic |= layouts.letterbox(ready.frame.is_cut)?;
+    ready.is_graphic |= layouts.letterbox()?;
     Ok(())
 }
 

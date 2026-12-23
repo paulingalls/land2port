@@ -17,14 +17,20 @@ fn pair(x: f32) -> Vec<Line> {
     vec![line(x, 0.86, 0.24), line(x, 0.80, 0.32)]
 }
 
-fn check_shots(shots: &[(&str, bool, &[Vec<Line>])], source_times: Option<&[f64]>) {
+type Part<'a> = (&'a str, bool, &'a [Vec<Line>]);
+
+fn check_shots(shots: &[Part], source_times: Option<&[f64]>) {
+    check_parts(shots, |_| true, source_times);
+}
+
+fn check_parts(shots: &[Part], starts_shot: fn(usize) -> bool, source_times: Option<&[f64]>) {
     let inputs: Vec<_> = shots
         .iter()
         .enumerate()
         .flat_map(|(shot, (_, _, samples))| {
             samples.iter().enumerate().map(move |(sample, _)| {
                 let mut frame = Input::subject(78.);
-                frame.cut = shot != 0 && sample == 0;
+                frame.cut = shot != 0 && sample == 0 && starts_shot(shot);
                 frame
             })
         })
@@ -198,5 +204,29 @@ fn a_shot_shorter_than_the_sampling_interval_is_read_at_its_cut() {
             ("brief pair", true, &[pair(0.65)]),
         ],
         Some(&[0., 1., 2., 2.5, 3.]),
+    );
+}
+
+#[test]
+fn a_long_stretch_without_subtitles_is_cropped_inside_one_shot() {
+    // Wipes and dissolves join separate shots without a cut.
+    let plain = |samples: usize| vec![vec![]; samples];
+    let lines = [pair(0.65), pair(0.65), pair(0.65)];
+    let with_lead_in = [vec![vec![]], lines.to_vec()].concat();
+    check_parts(
+        &[
+            ("long opening", false, &plain(16)),
+            ("subtitles and the second before", true, &with_lead_in),
+            ("pause", true, &plain(14)),
+            ("subtitles after a pause", true, &lines),
+            ("long middle", false, &plain(16)),
+            ("subtitles after a long gap", true, &with_lead_in),
+            ("long ending", false, &plain(16)),
+            ("short opening after the cut", true, &plain(14)),
+            ("subtitles", true, &lines),
+            ("short ending", true, &plain(14)),
+        ],
+        |part| part == 7,
+        None,
     );
 }
