@@ -29,10 +29,10 @@ impl DetectedFrame {
         args: &Args,
         followed: &mut FollowedFaces,
         pts: i64,
-        heads: Option<impl FnOnce(&usls::Image) -> Result<Vec<usls::Hbb>>>,
+        joint: Option<impl FnOnce(&usls::Image) -> Result<Vec<usls::Hbb>>>,
     ) -> Result<Self> {
         let source = &image;
-        let objects = followed.select(&detection, args, pts, is_cut, heads.map(|detect| move || detect(source)))?;
+        let objects = followed.select(&detection, args, pts, is_cut, joint.map(|detect| move || detect(source)))?;
         Ok(Self { image, objects, detection, is_cut })
     }
 
@@ -243,7 +243,7 @@ pub trait VideoProcessor {
                 let is_cut = cut_detector.is_cut(&image)?;
                 let frame = DetectedFrame::new(
                     image, detection, is_cut, args, &mut followed, batch.times[index].pts,
-                    joint.as_mut().map(|model| move |image: &usls::Image| model.heads(image)),
+                    joint.as_mut().map(|model| move |image: &usls::Image| model.detect(image)),
                 )?;
                 if args.object == "face" {
                     for ready in still_faces.push(frame, args) {

@@ -4,6 +4,10 @@ use anyhow::Result;
 use usls::{Hbb, Y};
 use video_rs::ffmpeg::Rational;
 
+mod body;
+
+use body::{BodySupport, containing, contains, unique};
+
 pub(crate) fn continuation_limit(args: &Args) -> Option<f32> {
     (args.object == "face" && !args.no_follow).then_some((args.object_prob_threshold * 2.) / 3.)
 }
@@ -13,6 +17,8 @@ struct Track {
     pts: i64,
     previous: Option<(Hbb, i64)>,
     head: Option<HeadSupport>,
+    body: Option<BodySupport>,
+    on_body: bool,
 }
 
 struct HeadSupport {
@@ -39,6 +45,8 @@ impl Track {
             pts,
             previous: previous.map(|track| (track.last, track.pts)),
             head,
+            body: None,
+            on_body: false,
         }
     }
 
@@ -46,7 +54,16 @@ impl Track {
         let (offset, size) = if let Some(support) = self.head.take() {
             (support.offset, support.size)
         } else {
-            let (x, y) = self.expected_center(pts);
+            let (x, y) = if self.on_body {
+                // Move only as far as the head requires. Jumping to its centre
+                // would read as speed and project the subject across the frame.
+                (
+                    self.last.cx().clamp(observed.xmin(), observed.xmax()),
+                    self.last.cy().clamp(observed.ymin(), observed.ymax()),
+                )
+            } else {
+                self.expected_center(pts)
+            };
             (
                 (
                     (x - observed.cx()) / observed.width(),
@@ -76,6 +93,15 @@ impl Track {
                 size,
             }),
         )
+    }
+
+    fn with_body(mut self, mut support: BodySupport, body: &Hbb, pts: i64) -> Self {
+        let last = support.advance(body);
+        let head = self.head.take();
+        let mut track = Self::observe(last, pts, Some(self), head);
+        track.body = Some(support);
+        track.on_body = true;
+        track
     }
 
     fn expected_center(&self, pts: i64) -> (f32, f32) {
@@ -126,7 +152,7 @@ impl FollowedFaces {
         args: &Args,
         pts: i64,
         cut: bool,
-        heads: Option<impl FnOnce() -> Result<Vec<Hbb>>>,
+        joint: Option<impl FnOnce() -> Result<Vec<Hbb>>>,
     ) -> Result<Vec<Hbb>> {
         let Some(limit) = continuation_limit(args) else {
             return Ok(extract_objects_above_threshold(
@@ -147,7 +173,7 @@ impl FollowedFaces {
                 Some(track.pts) == self.previous_pts || pts - track.pts <= self.gap_ticks
             })
         });
-        self.previous_pts = Some(pts);
+        let previous_pts = self.previous_pts.replace(pts);
 
         let candidates: Vec<_> = extract_objects_above_threshold(detection, &args.object, limit);
         let mut matches = Vec::new();
@@ -187,30 +213,52 @@ impl FollowedFaces {
             .map(|((face, _), previous)| Track::observe(face.clone(), pts, previous, None))
             .collect();
         let mut objects: Vec<_> = faces.iter().map(|track| track.last.clone()).collect();
-        if let Some(heads) = heads
+        if let Some(joint) = joint
             && self.tracks.iter().any(Option::is_some)
         {
-            self.complete_with_heads(heads()?, &mut objects, pts);
+            let (heads, bodies): (Vec<_>, Vec<_>) = joint()?
+                .into_iter()
+                .filter(|b| matches!(b.name(), Some("head" | "body")))
+                .partition(|b| b.name() == Some("head"));
+            let heads = self.match_heads(heads, &bodies, &objects, pts);
+            self.match_bodies(&bodies, &heads, &objects, pts, previous_pts);
+            objects.extend(
+                self.tracks
+                    .iter()
+                    .flatten()
+                    .filter(|track| track.pts == pts)
+                    .map(|track| track.last.clone()),
+            );
         }
         self.tracks.retain(Option::is_some);
         self.tracks.extend(faces.into_iter().map(Some));
         Ok(objects)
     }
 
-    fn complete_with_heads(&mut self, heads: Vec<Hbb>, objects: &mut Vec<Hbb>, pts: i64) {
+    fn match_heads(
+        &mut self,
+        heads: Vec<Hbb>,
+        bodies: &[Hbb],
+        faces: &[Hbb],
+        pts: i64,
+    ) -> Vec<Hbb> {
         let mut matches = Vec::new();
         for (index, head) in heads.iter().enumerate() {
-            for (id, face) in objects.iter().enumerate() {
+            for (id, face) in faces.iter().enumerate() {
                 if let Some(distance) = head_distance(head, (face.cx(), face.cy())) {
                     matches.push((false, distance, index, id));
                 }
             }
+            let belongs_to_body = bodies
+                .iter()
+                .any(|body| contains(body, (head.cx(), head.cy()), 0.));
             for (id, track) in self.tracks.iter().enumerate() {
                 let Some(track) = track else { continue };
-                if track
-                    .head
-                    .as_ref()
-                    .is_none_or(|last| comparable_size(&last.observed, head))
+                if !(track.on_body && belongs_to_body)
+                    && track
+                        .head
+                        .as_ref()
+                        .is_none_or(|last| comparable_size(&last.observed, head))
                     && let Some(distance) = head_distance(head, track.expected_center(pts))
                 {
                     matches.push((true, distance, index, id));
@@ -220,7 +268,7 @@ impl FollowedFaces {
         // A visible face has first claim on its own head. Each observation
         // can support only one subject, even if boxes overlap.
         sort_matches(&mut matches);
-        let mut reserved = vec![false; objects.len()];
+        let mut reserved = vec![false; faces.len()];
         let mut updated = vec![false; self.tracks.len()];
         let mut heads: Vec<_> = heads.into_iter().map(Some).collect();
         for (lost, _, index, id) in matches {
@@ -237,17 +285,106 @@ impl FollowedFaces {
                 reserved[id] = true;
             }
         }
-        objects.extend(
-            self.tracks
+        heads.into_iter().flatten().collect()
+    }
+
+    fn match_bodies(
+        &mut self,
+        bodies: &[Hbb],
+        heads: &[Hbb],
+        faces: &[Hbb],
+        pts: i64,
+        previous_pts: Option<i64>,
+    ) {
+        let matched_heads: Vec<_> = self
+            .tracks
+            .iter()
+            .map(|track| {
+                track
+                    .as_ref()
+                    .filter(|track| track.pts == pts)
+                    .and_then(|track| track.head.as_ref())
+                    .map(|head| head.observed.clone())
+            })
+            .collect();
+        let claims: Vec<_> = self
+            .tracks
+            .iter()
+            .zip(&matched_heads)
+            .map(|(track, head)| {
+                let track = track.as_ref()?;
+                if let Some(head) = head {
+                    containing(bodies, (head.cx(), head.cy()), 0.)
+                } else if Some(track.pts) != previous_pts {
+                    None
+                } else if let Some(support) = &track.body {
+                    support.matching(bodies)
+                } else {
+                    containing(bodies, track.expected_center(pts), track.last.height())
+                }
+            })
+            .collect();
+
+        for (id, claim) in claims.iter().enumerate() {
+            let Some(mut track) = self.tracks[id].take() else {
+                continue;
+            };
+            let Some(index) = *claim else {
+                track.body = None;
+                track.on_body = false;
+                self.tracks[id] = Some(track);
+                continue;
+            };
+            let body = &bodies[index];
+            // Even a face or head in several boxes reserves each of those boxes.
+            let holds =
+                |observation: &Hbb| contains(body, (observation.cx(), observation.cy()), 0.);
+            let visible = faces.iter().filter(|face| holds(face)).collect::<Vec<_>>();
+            let taken_by_head = matched_heads
                 .iter()
-                .zip(updated)
-                .filter_map(|(track, updated)| {
-                    track
-                        .as_ref()
-                        .filter(|_| updated)
-                        .map(|track| track.last.clone())
-                }),
-        );
+                .enumerate()
+                .any(|(other, head)| other != id && head.as_ref().is_some_and(holds));
+            let contested = claims
+                .iter()
+                .enumerate()
+                .any(|(other, &claim)| other != id && claim == Some(index));
+            if track.on_body
+                && !taken_by_head
+                && !contested
+                && let [face] = visible.as_slice()
+                && containing(bodies, (face.cx(), face.cy()), 0.) == Some(index)
+            {
+                continue;
+            }
+            // A first claim rests on position alone, so a head that did not match
+            // this track marks the body as someone else's.
+            let shows_other_head =
+                track.pts != pts && track.body.is_none() && heads.iter().any(holds);
+            if taken_by_head || contested || shows_other_head || !visible.is_empty() {
+                track.body = None;
+                track.on_body = false;
+            } else if track.pts == pts {
+                track.body = Some(BodySupport::new(body, &track.last));
+            } else if track.on_body
+                && let Some(head) = unique(heads.iter().filter(|head| {
+                    containing(bodies, (head.cx(), head.cy()), 0.) == Some(index)
+                        && track
+                            .head
+                            .as_ref()
+                            .is_none_or(|last| comparable_size(&last.observed, head))
+                }))
+            {
+                track = track.with_head(head.clone(), pts);
+                track.body = Some(BodySupport::new(body, &track.last));
+            } else {
+                let support = track
+                    .body
+                    .take()
+                    .unwrap_or_else(|| BodySupport::new(body, &track.last));
+                track = track.with_body(support, body, pts);
+            }
+            self.tracks[id] = Some(track);
+        }
     }
 }
 

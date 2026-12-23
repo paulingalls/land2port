@@ -36,8 +36,10 @@ Landscape-to-portrait (9:16) video converter: YOLO object detection → crop cal
 CPU and CoreML face following also load DEIMv2-Wholebody34 N from the
 [repackaged PINTO model zoo 472 export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
 at startup. After face matching, it runs only when a followed face is missing.
-`followed_faces.rs` matches a surrounding head and carries a face-sized box
-until the primary face returns. `joint_model.rs` owns loading, errors and
+`followed_faces.rs` carries a face-sized box via a matched head,
+or via its associated body when both the face and head are missing. Body motion
+uses travel shared by both edges since the reference box. A missed or contested body
+ends body support until the face or head returns. `joint_model.rs` owns loading, errors and
 inference. The model uses Apache-2.0 and the DINOv3 license (see `NOTICE.md`).
 CUDA and TensorRT disable this fallback before provider setup. `--no-follow`
 and other object modes skip the joint model entirely.

@@ -1,4 +1,4 @@
-"""Exercise face continuation and head fallback through the CLI."""
+"""Exercise face continuation and joint fallback through the CLI."""
 
 import json
 import platform
@@ -191,7 +191,7 @@ def check_joint_lifecycle(root, binary, source):
     if platform.system() == "Darwin":
         for device in ["cuda:0", "trt:0"]:
             result = convert(binary, source, output, device=device, cwd=directory)
-            messages = [line for line in result.stderr.splitlines() if "head fallback disabled" in line]
+            messages = [line for line in result.stderr.splitlines() if "head and body fallback disabled" in line]
             assert len(messages) == 1 and device in messages[0], result.stderr
             assert reference not in result.stderr, result.stderr
     print("Verified joint model load failure and disabled paths")
@@ -202,3 +202,62 @@ def check_head_fallback(root, binary, timeline, smoothers):
     check_turning_frames(root, binary, source, timeline, smoothers, opening, count)
     check_priority(root, binary, source)
     check_joint_lifecycle(root, binary, source)
+    check_body_fallback(root, binary, timeline, smoothers)
+
+
+def check_body_fallback(root, binary, timeline, smoothers):
+    def figure(x, y, hidden):
+        def shade(colour, light):
+            return tuple(int(channel * light) for channel in colour)
+
+        if y < 140 and not hidden:
+            colour = face_pixel(x, y + 55, [(0, 45)], False)
+            if colour != face_pixel(0, y + 55, [], False):
+                return colour
+        side = abs(x)
+        if 135 <= y < 220 and side < 39 * (1 - 0.28 * (y - 135) / 85):
+            return shade((37, 135, 64), 1.15 - x / 200 + 0.04 * ((x + y) % 5))
+        if 143 <= y < 236 and abs(side - (39 + (y - 135) * 0.11)) < max(7, 13 - (y - 135) / 16):
+            sleeve = (31, 115, 52) if y <= 167 else (154, 113, 92)
+            return shade(sleeve, 1.05 - x / 200)
+        if 214 <= y < 342 and abs(side - (22 + (y - 220) * 0.11)) < max(7, 22 - (y - 220) / 12):
+            return shade((45, 55, 88), 1.07 - x / 215)
+        if 333 < y < 347 and abs(side - (22 + 122 * 0.11)) < 15:
+            return (36, 28, 23)
+        return face_pixel(0, y, [], False)
+
+    opening = 8
+    centres = [160] * (opening + 2) + list(range(180, 481, 20)) + [480] * 12
+    source = root / "headless-body.mp4"
+    radius = 82
+    sprites = [
+        [bytes(c for x in range(-radius, radius) for c in figure(x, y, hidden)) for y in range(360)]
+        for hidden in (False, True)
+    ]
+    data = bytearray()
+    for i, centre in enumerate(centres):
+        for y, row in enumerate(sprites[i >= opening]):
+            background = bytes(face_pixel(0, y, [], False))
+            data.extend(background * (centre - radius) + row + background * (640 - radius - centre))
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-f", "rawvideo", "-pixel_format", "rgb24",
+        "-video_size", "640x360", "-framerate", "12", "-i", "-",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "0", str(source),
+    ], input=data, check=True)
+
+    expected_times = timeline(source)
+    for name, flags in smoothers:
+        output = root / f"body-{name}.mp4"
+        result = convert(binary, source, output, *flags)
+        assert result.returncode == 0, result.stderr
+        frames = decoded(output)
+        assert len(frames) == len(centres), name
+        assert timeline(output) == expected_times, name
+        torso = []
+        for pixel, (r, g, b) in enumerate(zip(frames[-1][::3], frames[-1][1::3], frames[-1][2::3])):
+            if g > 95 and g - r > 45 and g - b > 40:
+                torso.append(pixel % 360)
+        assert len(torso) > 5000 and 90 < sum(torso) / len(torso) < 270, (name, len(torso))
+        joint = stages(output).get("joint", {})
+        assert joint.get("count") == len(centres) - opening, (name, joint)
+    print("Verified body fallback, source times and joint inference demand")

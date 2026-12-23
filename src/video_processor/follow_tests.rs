@@ -4,6 +4,8 @@ use crate::history_smoothing_video_processor::HistorySmoothingVideoProcessor;
 use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
 use usls::Hbb;
 
+mod body;
+
 const SOURCE: (u32, u32) = (320, 180);
 const RATE: usize = 24;
 const WINDOW: usize = 8;
@@ -12,6 +14,7 @@ const WINDOW: usize = 8;
 struct Frame {
     faces: Vec<Hbb>,
     heads: Vec<Hbb>,
+    bodies: Vec<Hbb>,
     marks: Vec<(f32, f32, u8)>,
     cut: bool,
 }
@@ -24,7 +27,7 @@ fn face(x: f32, y: f32, size: f32, score: f32) -> Hbb {
 }
 
 fn head(x: f32, y: f32, size: f32) -> Hbb {
-    Hbb::default().with_cxcywh(x, y, size, size)
+    Hbb::default().with_cxcywh(x, y, size, size).with_name("head")
 }
 
 type Selection = Vec<(f32, f32)>;
@@ -88,7 +91,7 @@ fn render_sized<T>(
                     index as i64,
                     Some(|_: &usls::Image| {
                         calls.push(index);
-                        Ok(scenario.heads.clone())
+                        Ok(scenario.heads.iter().chain(&scenario.bodies).cloned().collect())
                     }),
                 )
                 .unwrap();
