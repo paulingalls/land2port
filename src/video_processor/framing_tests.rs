@@ -464,16 +464,16 @@ fn a_bystander_cannot_slow_the_pan_until_it_loses_the_subject() {
             }
         })
         .collect();
-    let pictures = render_frames(
-        HistorySmoothingVideoProcessor::new(),
-        SOURCE,
-        25,
-        25,
-        &[],
-        &frames,
-        |p| (p.camera(SOURCE.0), p.shows_subject()),
-    );
-    let lost = pictures.iter().filter(|(_, shown)| !shown).count();
+    let render = |flags: &[&str]| {
+        let history = HistorySmoothingVideoProcessor::new();
+        render_frames(history, SOURCE, 25, 25, flags, &frames, |p| {
+            (p.camera(SOURCE.0), p.shows_subject())
+        })
+    };
+    let missing = |pictures: &[(f32, bool)]| pictures.iter().filter(|(_, shown)| !shown).count();
+    assert_eq!(missing(&render(&["--no-follow"])), 12, "--no-follow must pan as 0.5.0 did");
+    let pictures = render(&[]);
+    let lost = missing(&pictures);
     let cameras: Vec<_> = pictures.iter().map(|&(camera, _)| camera).collect();
     assert_eq!(lost, 0, "subject lost for {lost} frames: {cameras:?}");
     let step = cameras

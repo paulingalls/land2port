@@ -1,5 +1,6 @@
 use crate::cli::Args;
 use crate::crop::{self, CropArea, CropResult};
+use crate::followed_faces::continuation_limit;
 use crate::history::{CropHistory, FrameData, ResolvedTarget};
 use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
@@ -63,7 +64,8 @@ impl HistorySmoothingVideoProcessor {
         Self::default()
     }
 
-    fn start_pan(&self, camera: &CropArea, timing: SmoothingTiming, threshold: f32) -> Option<Pan> {
+    fn start_pan(&self, camera: &CropArea, timing: SmoothingTiming, args: &Args) -> Option<Pan> {
+        let threshold = args.smooth_percentage;
         let frames = &self.history;
         let single_run = || {
             frames.iter().enumerate().take_while(|(i, frame)| {
@@ -101,8 +103,9 @@ impl HistorySmoothingVideoProcessor {
             .or_else(|| {
                 let longest = last_interval.max(single_run().count()).max(minimum);
                 let slowest = Pan::new(camera, last, longest);
-                if slowest.misses(single_run().take(1)) > 0 {
-                    // The subject returned outside the crop. Use the available time to get there.
+                // A subject can return outside the crop. Use the available time to get there.
+                // `--no-follow` promises 0.5.0 output, which panned this slowly every time.
+                if continuation_limit(args).is_none() || slowest.misses(single_run().take(1)) > 0 {
                     return Some(slowest);
                 }
                 // The subject outruns every pan. Lose it for the fewest frames, as slowly
@@ -156,7 +159,7 @@ impl HistorySmoothingVideoProcessor {
         };
         if let (CropResult::Single(area), CropResult::Single(_)) = (camera, &target) {
             if self.pan.is_none() && departure.is_none() {
-                self.pan = self.start_pan(area, timing, threshold);
+                self.pan = self.start_pan(area, timing, args);
             }
             if let Some(pan) = &mut self.pan {
                 self.travelling = true;
