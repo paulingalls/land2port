@@ -77,3 +77,8 @@ rows, including news footage outside the development study.
 | `kept` | Graphic samples delivered letterboxed |
 | `scenes` | Samples judged to be ordinary scenes |
 | `letterboxed` | Ordinary scene samples delivered letterboxed |
+
+The 0.3.0 row applies its text rule to single frames. Later rows read the layout
+the converter delivered. Unseen samples are shots the previous version
+letterboxed, labelled by eye before the new build was scored, so they cannot show
+graphics that both versions miss.
