@@ -103,7 +103,8 @@ impl HistorySmoothingVideoProcessor {
             })
     }
 
-    fn next_crop(&mut self, timing: SmoothingTiming, threshold: f32) -> CropResult {
+    fn next_crop(&mut self, timing: SmoothingTiming, args: &Args) -> CropResult {
+        let threshold = args.smooth_percentage;
         let frames = &self.history;
         let frame = &frames[0];
         let departure = frame.departure.as_ref().and_then(|departure| {
@@ -160,7 +161,13 @@ impl HistorySmoothingVideoProcessor {
             return camera.clone();
         }
 
-        let selected = select_layout(frames, camera, self.camera_count, timing.window, threshold);
+        let confirmed_graphic_transition = crate::graphics::enabled(args)
+            && (matches!(camera, CropResult::Resize(_)) || matches!(target, CropResult::Resize(_)));
+        let selected = if confirmed_graphic_transition {
+            target.clone()
+        } else {
+            select_layout(frames, camera, self.camera_count, timing.window, threshold)
+        };
         if crop::crop_types_different(camera, &selected) {
             self.pan = None;
             self.travelling = false;
@@ -186,7 +193,7 @@ impl HistorySmoothingVideoProcessor {
     }
 
     fn emit(&mut self, args: &Args, viewer: &mut VideoSink, timing: SmoothingTiming) -> Result<()> {
-        let crop = self.next_crop(timing, args.smooth_percentage);
+        let crop = self.next_crop(timing, args);
         let frame = self.history.pop_front().unwrap();
         video_processor_utils::debug_println(format_args!(
             "emitted_crop: {:?}, target: {:?}, centres: {:?}",

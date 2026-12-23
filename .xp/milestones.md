@@ -20,3 +20,9 @@ Goal: "properly locate the captions when generated ... so the split captions can
 Input: docs/measurements/captions.tsv, header date, layout, placed (yes/no), read from decoded output. The latest row per layout counts.
 Measure: python3 -c 'import csv,os; p="docs/measurements/captions.tsv"; r=list(csv.DictReader(open(p),delimiter="\t")) if os.path.exists(p) else []; l={x["layout"]:x["placed"] for x in r}; w=("single","resize","split-8-8","split-6-10","split-10-6","cue-across-change"); m=[k for k in w if l.get(k)!="yes"]; print("distance=%d of %d layouts without verified placement: %s" % (len(m),len(w),", ".join(m) or "none"))'
 Candidates: caption styles chosen by the caller, such as font, size, colour and word highlighting, once placement works; side margins that clear the buttons short-video apps draw.
+
+## Text stays whole when it is the point
+
+Goal: "better at keeping text, but only when it should" (2026-12-22)
+
+Measure: python3 -c 'import csv; r=list(csv.DictReader(open("docs/measurements/graphics.tsv"),delimiter="\t")); f=lambda x: "graphics lost %d of %s, scenes wrongly letterboxed %s of %s (%s)" % (int(x["graphics"])-int(x["kept"]),x["graphics"],x["letterboxed"],x["scenes"],x["version"]); g=lambda t: f([x for x in r if x["tuned"]==t][-1]) if any(x["tuned"]==t for x in r) else "none"; print("unseen footage: "+g("no")+"; tuned footage: "+g("yes"))'

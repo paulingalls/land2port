@@ -7,16 +7,20 @@ open-ended: news, interviews, dance and music. It runs locally on macOS and as a
 Cloud Run GPU job.
 
 **Stack**: One Rust 2024 binary crate, no library target. `usls` (our pinned
-fork) runs ONNX models: YOLO for subjects, PaddleOCR for text. FFmpeg is used
-both linked (`video-rs`, decode and encode) and as a subprocess (`audio.rs`).
+fork) runs ONNX models: YOLO for subjects, PP-OCRv5 mobile for text and
+CLIP ViT-B/32 on CPU for graphics. FFmpeg is used both linked (`video-rs`,
+decode and encode) and as a subprocess (`audio.rs`).
 Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 (standard library only), ffmpeg and ffprobe. Always build with `--release`.
 
 **Flow**: `video_source` decodes with integer timestamps → YOLO detects →
 `CutDetector` reads source pixels → `still_faces` drops posters and may hold a
-shot's opening → `crop::calculate_crop` returns `Single`, `Stacked` or `Resize`
+shot's opening → effective `--keep-text` checks OCR area without selected
+subjects, scores passing source frames with CLIP and confirms letterboxing per
+shot → `crop::calculate_crop` returns `Single`, `Stacked` or `Resize`
 → a smoother picks the crop → `image::create_cropped_image` renders →
 `video_sink` encodes on its own thread and pairs each frame with its queued time.
+`--prioritize-text` bypasses CLIP and uses the per-frame OCR area rule.
 The sink records caption placement changes on that clock using the seam reported
 by the renderer. `caption_layout` splits converted ASS cues at those changes.
 With either caption flag, `main.rs` extracts aligned audio, burns in captions
@@ -30,7 +34,7 @@ Styled ASS keeps caller styling and uses the rendered seam in split layouts.
 
 | Surface | Harness | Not covered |
 |---|---|---|
-| CLI conversion | `python3 .githooks/smoke.py` checks size, frame count, times and damaged input on CPU. `python3 .githooks/captions.py` checks subject framing and split layout using decoded pixels from synthetic faces | Real footage and accelerated providers |
+| CLI conversion | `python3 .githooks/smoke.py` checks size, frame count, times, damaged input and text layouts on CPU. `python3 .githooks/captions.py` checks subject framing and split layout using decoded pixels from synthetic faces | Real footage and accelerated providers |
 | Captions and audio | `python3 .githooks/captions.py` and `python3 .githooks/styled_captions.py` check decoded placement, SRT and ASS cues, audio alignment, frame times and input errors through the CLI. `cargo test --release audio::` covers audio extraction, MP3 alignment and mux limits | Paid API transcription has no end-to-end test |
 | Preview window (no `--headless`) | None | All of it |
 | Cloud Run, CUDA, TensorRT | None automated; `deploy/` and `bench/run-bench-cloud.sh` by hand, with approval | All of it |
@@ -50,6 +54,7 @@ names. A machine without the folder can still run every hook.
 - `src/main.rs`: run order, output paths, caption stage
 - `src/video_processor.rs`: main loop and the trait both smoothers implement
 - `src/history_smoothing_video_processor.rs` (default), `src/simple_smoothing_video_processor.rs`
+- `src/graphics.rs`: CLIP scoring and bounded shot confirmation
 - `src/crop.rs`: layout choice by subject count
 - `src/image.rs`: cut detection and rendering, including the stack seam
 - `src/video_source.rs`, `src/video_sink.rs`: timing in and out

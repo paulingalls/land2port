@@ -16,6 +16,7 @@ mod cli;
 mod cli_tests;
 mod config;
 mod crop;
+mod graphics;
 mod history;
 mod history_smoothing_video_processor;
 mod image;

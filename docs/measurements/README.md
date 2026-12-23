@@ -61,3 +61,24 @@ bottom border and the seam on untuned footage.
 After a green release run, append one dated row per verified layout to
 `captions.tsv`. The columns are `date`, `layout` and `placed` (`yes` or `no`).
 The milestone uses the latest row for each layout.
+
+## graphics.tsv
+
+The graphics milestone uses the last appended row for tuned footage and the
+last for unseen footage. The lead measures the shipped binary and adds its
+rows, including news footage outside the development study.
+
+| Column | Meaning |
+| --- | --- |
+| `date` | Measurement date |
+| `version` | Version of Land2Port measured |
+| `tuned` | `yes` for footage used to develop the rule, `no` for unseen footage |
+| `graphics` | Samples judged to be full-frame graphics whose text should stay whole |
+| `kept` | Graphic samples delivered letterboxed |
+| `scenes` | Samples judged to be ordinary scenes |
+| `letterboxed` | Ordinary scene samples delivered letterboxed |
+
+The 0.3.0 row applies its text rule to single frames. Later rows read the layout
+the converter delivered. Unseen samples are shots the previous version
+letterboxed, labelled by eye before the new build was scored, so they cannot show
+graphics that both versions miss.
