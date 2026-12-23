@@ -185,6 +185,34 @@ impl ShotLayouts {
     }
 }
 
+// Edges in OCR input pixels: left, top, right, bottom.
+type Edges = [f32; 4];
+
+// OCR splits widely spaced lines, such as large capitals, into words.
+fn join_words(mut words: Vec<Edges>) -> Vec<Edges> {
+    words.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut lines: Vec<Edges> = Vec::new();
+    for word in words {
+        let height = word[3] - word[1];
+        let line = lines.iter_mut().find(|line| {
+            let small = height.min(line[3] - line[1]);
+            let large = height.max(line[3] - line[1]);
+            let rise = (word[1] + word[3] - line[1] - line[3]).abs() / 2.;
+            rise <= 0.25 * small
+                && large <= 1.5 * small
+                && (-small..=0.3 * small).contains(&(word[0] - line[2]))
+        });
+        if let Some(line) = line {
+            line[1] = line[1].min(word[1]);
+            line[2] = line[2].max(word[2]);
+            line[3] = line[3].max(word[3]);
+        } else {
+            lines.push(word);
+        }
+    }
+    lines
+}
+
 pub(crate) fn scan(args: &Args) -> Result<Option<ShotLayouts>> {
     if !Path::new(&args.source).is_file() {
         eprintln!("Subtitle scan skipped. A local regular file is required.");
@@ -230,17 +258,21 @@ pub(crate) fn scan(args: &Args) -> Result<Option<ShotLayouts>> {
                     let x = SCAN_WIDTH as f32;
                     let y = scaled_height as f32 * frame.height() as f32 / height as f32;
                     let offset = top as f32 / frame.height() as f32;
-                    Ok(text
+                    let words = text
                         .hbbs
                         .iter()
-                        .filter(|box_| {
-                            box_.confidence()
+                        .filter(|word| {
+                            word.confidence()
                                 .is_some_and(|p| p >= args.text_prob_threshold)
                         })
-                        .map(|box_| Line {
-                            centre: Centre(box_.cx() / x, offset + box_.cy() / y),
-                            width: box_.width() / x,
-                            height: box_.height() / y,
+                        .map(|word| [word.xmin(), word.ymin(), word.xmax(), word.ymax()])
+                        .collect();
+                    Ok(join_words(words)
+                        .into_iter()
+                        .map(|[left, top, right, bottom]| Line {
+                            centre: Centre((left + right) / 2. / x, offset + (top + bottom) / 2. / y),
+                            width: (right - left) / x,
+                            height: (bottom - top) / y,
                         })
                         .collect())
                 })?;

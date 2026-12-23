@@ -37,11 +37,18 @@ def subtitle_fixture(root):
     joined = "".join(f"[s{i}]" for i in range(len(shots)))
     filters.append(f"{joined}concat=n={len(shots)}:v=1:a=0,settb=1/4,"
                    "setpts=PTS+8+gte(N\\,2)+gte(N\\,50)")
-    source = root / "subtitles.mp4"
+    small = root / "subtitles-360p.mp4"
     subprocess.run([
         "ffmpeg", "-v", "error", *inputs, "-filter_complex", ";".join(filters),
         "-fps_mode", "passthrough", "-c:v", "libx264", "-bf", "3",
-        "-pix_fmt", "yuv420p", str(source),
+        "-pix_fmt", "yuv420p", str(small),
+    ], check=True)
+    # OCR splits these capitals into separate words once the clip is enlarged.
+    source = root / "subtitles.mp4"
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-i", str(small), "-vf", "scale=1920:1080:flags=lanczos",
+        "-fps_mode", "passthrough", "-copyts", "-c:v", "libx264", "-preset", "veryfast",
+        "-bf", "3", "-pix_fmt", "yuv420p", str(source),
     ], check=True)
     return source, expected
 
@@ -60,7 +67,7 @@ def check_subtitles(root, binary, timeline, smoothers):
         stages = json.loads(Path(f"{output}.metrics.json").read_text())["stages"]
         pixels = subprocess.check_output([
             "ffmpeg", "-v", "error", "-i", str(output), "-fps_mode", "passthrough",
-            "-pix_fmt", "gray", "-f", "rawvideo", "-threads", "1", "-",
+            "-vf", f"scale={WIDTH}:{HEIGHT}", "-pix_fmt", "gray", "-f", "rawvideo", "-threads", "1", "-",
         ])
         return stages, pixels
 
