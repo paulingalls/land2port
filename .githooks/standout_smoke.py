@@ -3,7 +3,7 @@
 import subprocess
 
 from caption_frames import face_pixel
-from follow_smoke import convert, decoded, figure, stages
+from follow_smoke import assert_centered_shirt, convert, decoded, figure, stages, turned_head
 
 COUNT = 18
 
@@ -18,9 +18,9 @@ def standout_source(root, *, slide=False):
         for x in range(640):
             offset = x - centre
             h, v = offset / 45, (y - 90) / 45
-            if (h / 0.85)**2 + ((v + 0.05) / 1.1)**2 < 1:
-                shade = 1 + 0.5 * max(0, -(h + v) / 2)
-                data.extend(int(channel * shade) for channel in (60, 42, 30))
+            colour = turned_head(h, v)
+            if colour is not None:
+                data.extend(colour)
             elif abs(offset) < 100:
                 data.extend(figure(offset, y, True))
             else:
@@ -38,15 +38,6 @@ def standout_source(root, *, slide=False):
         str(source),
     ], input=data * COUNT, check=True)
     return source
-
-
-def assert_centered_shirt(frame, name):
-    columns = [
-        pixel % 360
-        for pixel, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3]))
-        if g > 95 and g - r > 45 and g - b > 40
-    ]
-    assert len(columns) > 5000 and 90 < sum(columns) / len(columns) < 270, (name, len(columns))
 
 
 def check_standout(root, binary, timeline, smoothers):

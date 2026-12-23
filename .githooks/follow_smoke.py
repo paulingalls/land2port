@@ -70,6 +70,13 @@ def check_followed_face(root, binary, timeline, smoothers):
         print(f"Verified followed-face crop and source times for {name}")
 
 
+def turned_head(h, v):
+    if (h / 0.85)**2 + ((v + 0.05) / 1.1)**2 < 1:
+        shade = 1 + 0.5 * max(0, -(h + v) / 2)
+        return tuple(int(value * shade) for value in (60, 42, 30))
+    return None
+
+
 def turning_source(root):
     opening_frames = 8
     centres = [160] * (opening_frames + 2) + list(range(192, 513, 32)) + [512] * 14
@@ -80,11 +87,8 @@ def turning_source(root):
             row = bytearray()
             for x in range(-68, 68):
                 h, v = x / 45, (y - 145) / 45
-                if turned and (h / 0.85)**2 + ((v + 0.05) / 1.1)**2 < 1:
-                    shade = 1 + 0.5 * max(0, -(h + v) / 2)
-                    row.extend(int(value * shade) for value in (60, 42, 30))
-                else:
-                    row.extend(face_pixel(x, y, [(0, 45)], False))
+                colour = turned_head(h, v) if turned else None
+                row.extend(colour or face_pixel(x, y, [(0, 45)], False))
             rows.append(row)
         sprites.append(rows)
 
@@ -226,6 +230,15 @@ def figure(x, y, hidden):
     return face_pixel(0, y, [], False)
 
 
+def assert_centered_shirt(frame, name):
+    columns = [
+        pixel % 360
+        for pixel, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3]))
+        if g > 95 and g - r > 45 and g - b > 40
+    ]
+    assert len(columns) > 5000 and 90 < sum(columns) / len(columns) < 270, (name, len(columns))
+
+
 def check_body_fallback(root, binary, timeline, smoothers):
     opening = 8
     centres = [160] * (opening + 2) + list(range(180, 481, 20)) + [480] * 12
@@ -254,11 +267,7 @@ def check_body_fallback(root, binary, timeline, smoothers):
         frames = decoded(output)
         assert len(frames) == len(centres), name
         assert timeline(output) == expected_times, name
-        torso = []
-        for pixel, (r, g, b) in enumerate(zip(frames[-1][::3], frames[-1][1::3], frames[-1][2::3])):
-            if g > 95 and g - r > 45 and g - b > 40:
-                torso.append(pixel % 360)
-        assert len(torso) > 5000 and 90 < sum(torso) / len(torso) < 270, (name, len(torso))
+        assert_centered_shirt(frames[-1], name)
         joint = stages(output).get("joint", {})
         assert joint.get("count") == len(centres) - opening, (name, joint)
     print("Verified body fallback, source times and joint inference demand")
