@@ -17,7 +17,8 @@ Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 `CutDetector` reads source pixels → `still_faces` drops posters and may hold a
 shot's opening → effective `--keep-text` checks OCR area without selected
 subjects, scores passing source frames with CLIP and confirms letterboxing per
-shot → `crop::calculate_crop` returns `Single`, `Stacked` or `Resize`
+shot → `ShotTarget` calculates a `Single`, `Stacked` or `Resize` crop. It remembers a
+three-face stack arrangement through detection loss and resets it at cuts
 → a smoother picks the crop → `image::create_cropped_image` renders →
 `video_sink` encodes on its own thread and pairs each frame with its queued time.
 `--prioritize-text` bypasses CLIP and uses the per-frame OCR area rule.

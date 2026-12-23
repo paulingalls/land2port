@@ -11,56 +11,157 @@ enum Arrangement {
     Halves,
 }
 
-pub(super) fn calculate_three_heads_crop(
-    use_stack_crop: bool,
-    frame_width: f32,
-    frame_height: f32,
-    heads: &[&Hbb],
-) -> CropResult {
-    let bbox = calculate_bounding_box(heads);
-    if bbox.width <= frame_height * (3.0 / 4.0) {
-        return CropResult::Single(make_single_crop_centered(
-            center_x_of_bbox(&bbox),
-            frame_width,
-            frame_height,
-        ));
+#[derive(Default)]
+pub(crate) struct ThreeHeads(Option<Arrangement>);
+
+impl ThreeHeads {
+    pub(super) fn calculate(
+        &mut self,
+        use_stack_crop: bool,
+        frame_width: f32,
+        frame_height: f32,
+        heads: &[&Hbb],
+    ) -> CropResult {
+        let bbox = calculate_bounding_box(heads);
+        if bbox.width <= frame_height * (3.0 / 4.0) {
+            return CropResult::Single(make_single_crop_centered(
+                center_x_of_bbox(&bbox),
+                frame_width,
+                frame_height,
+            ));
+        }
+        if !use_stack_crop {
+            return calculate_crop_from_largest_head(frame_width, frame_height, heads);
+        }
+
+        let mut sorted = [heads[0], heads[1], heads[2]];
+        sorted.sort_by(|a, b| a.cx().total_cmp(&b.cx()));
+        let [left, middle, right] = sorted;
+
+        let bounds = (frame_width, frame_height);
+        let left_stack = Candidate::new(
+            asymmetric(&[left], &[middle, right], frame_width, frame_height),
+            &sorted,
+            bounds,
+            Some(1),
+        );
+        let right_stack = Candidate::new(
+            asymmetric(&[left, middle], &[right], frame_width, frame_height),
+            &sorted,
+            bounds,
+            Some(2),
+        );
+        let halves = Candidate::new(
+            halves(frame_width, frame_height, heads),
+            &sorted,
+            bounds,
+            None,
+        );
+
+        let left = (Arrangement::SingleLeft, left_stack);
+        let right = (Arrangement::SingleRight, right_stack);
+        let halves = (Arrangement::Halves, halves);
+        let [preferred, alternate] = if area(sorted[0]) > area(sorted[2]) {
+            [&left, &right]
+        } else {
+            [&right, &left]
+        };
+        let separating = [preferred, alternate]
+            .into_iter()
+            .find(|(_, candidate)| candidate.separates());
+        let containing = [preferred, alternate]
+            .into_iter()
+            .find(|(_, candidate)| candidate.contains);
+        let chosen = match self.0 {
+            None if halves.1.repeats && separating.is_some() => separating.unwrap_or(&halves),
+            None if similar_sizes_and_spacing(sorted) => containing.unwrap_or(&halves),
+            None => &halves,
+            Some(Arrangement::Halves) if halves.1.repeats && separating.is_some() => {
+                separating.unwrap_or(&halves)
+            }
+            Some(Arrangement::Halves) if !halves.1.contains => containing.unwrap_or(&halves),
+            Some(Arrangement::Halves) => &halves,
+            Some(arrangement) => {
+                let (held, other) = match arrangement {
+                    Arrangement::SingleLeft => (&left, &right),
+                    Arrangement::SingleRight => (&right, &left),
+                    Arrangement::Halves => unreachable!(),
+                };
+                if held.1.contains {
+                    if held.1.repeats && other.1.separates() {
+                        other
+                    } else {
+                        held
+                    }
+                } else if other.1.contains {
+                    other
+                } else {
+                    &halves
+                }
+            }
+        };
+        self.0 = Some(chosen.0);
+        let [top, bottom] = chosen.1.panes.clone();
+        CropResult::Stacked(top, bottom)
     }
-    if !use_stack_crop {
-        return calculate_crop_from_largest_head(frame_width, frame_height, heads);
+}
+
+struct Candidate {
+    panes: [CropArea; 2],
+    contains: bool,
+    repeats: bool,
+}
+
+impl Candidate {
+    fn new(
+        panes: [CropArea; 2],
+        heads: &[&Hbb; 3],
+        bounds: (f32, f32),
+        split: Option<usize>,
+    ) -> Self {
+        let (width, height) = bounds;
+        let mut contains = true;
+        let mut repeats = false;
+        for (i, head) in heads.iter().enumerate() {
+            let [top, bottom] = panes.each_ref().map(|pane| {
+                head.xmin().clamp(0., width) >= pane.x
+                    && head.xmax().clamp(0., width) <= pane.x + pane.width
+                    && head.ymin().clamp(0., height) >= pane.y
+                    && head.ymax().clamp(0., height) <= pane.y + pane.height
+            });
+            contains &= match split {
+                Some(split) if i < split => top,
+                Some(_) => bottom,
+                None => top || bottom,
+            };
+            repeats |= top && bottom;
+        }
+        Self {
+            panes,
+            contains,
+            repeats,
+        }
     }
 
-    let mut sorted = [heads[0], heads[1], heads[2]];
-    sorted.sort_by(|a, b| a.cx().total_cmp(&b.cx()));
-    let [left, middle, right] = sorted;
+    fn separates(&self) -> bool {
+        self.contains && !self.repeats
+    }
+}
 
-    let areas = sorted.map(area);
+fn similar_sizes_and_spacing([left, middle, right]: [&Hbb; 3]) -> bool {
+    let areas = [left, middle, right].map(area);
     let min_area = areas.iter().fold(f32::MAX, |a, &b| a.min(b));
     let max_area = areas.iter().fold(f32::MIN, |a, &b| a.max(b));
     let spacing1 = middle.cx() - left.cx();
     let spacing2 = right.cx() - middle.cx();
-    let spacing_ratio = spacing1.max(spacing2) / spacing1.min(spacing2);
-    let arrangement = if max_area / min_area <= 2.5 && spacing_ratio <= 2.0 {
-        if area(left) > area(right) {
-            Arrangement::SingleLeft
-        } else {
-            Arrangement::SingleRight
-        }
-    } else {
-        Arrangement::Halves
-    };
-
-    match arrangement {
-        Arrangement::SingleLeft => asymmetric(&[left], &[middle, right], frame_width, frame_height),
-        Arrangement::SingleRight => asymmetric(&[left, middle], &[right], frame_width, frame_height),
-        Arrangement::Halves => halves(frame_width, frame_height, heads),
-    }
+    max_area / min_area <= 2.5 && spacing1.max(spacing2) / spacing1.min(spacing2) <= 2.0
 }
 
 fn area(head: &Hbb) -> f32 {
     head.width() * head.height()
 }
 
-fn asymmetric(top: &[&Hbb], bottom: &[&Hbb], width: f32, height: f32) -> CropResult {
+fn asymmetric(top: &[&Hbb], bottom: &[&Hbb], width: f32, height: f32) -> [CropArea; 2] {
     let pane_height = height * 0.8;
     let pane = |group: &[&Hbb]| {
         let (aspect, center) = match group {
@@ -76,10 +177,10 @@ fn asymmetric(top: &[&Hbb], bottom: &[&Hbb], width: f32, height: f32) -> CropRes
         let y = vertical_y_for_heads(group, height * 0.1, height, pane_height);
         CropArea::new(x, y, pane_width, pane_height)
     };
-    CropResult::Stacked(pane(top), pane(bottom))
+    [pane(top), pane(bottom)]
 }
 
-fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> CropResult {
+fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> [CropArea; 2] {
     // Mirror the two-heads stacked crop: two half-width crops side-by-side with 8:9 height
     let (crop_width, crop_height, default_y) = half_stack_dims(frame_width, frame_height);
 
@@ -95,10 +196,10 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> CropResult {
     let all_heads_contained = heads.iter().all(|head| {
         let head_xmin = head.xmin();
         let head_xmax = head.xmax();
-        let in_crop1 = head_xmin >= crop1_default.x
-            && head_xmax <= crop1_default.x + crop1_default.width;
-        let in_crop2 = head_xmin >= crop2_default.x
-            && head_xmax <= crop2_default.x + crop2_default.width;
+        let in_crop1 =
+            head_xmin >= crop1_default.x && head_xmax <= crop1_default.x + crop1_default.width;
+        let in_crop2 =
+            head_xmin >= crop2_default.x && head_xmax <= crop2_default.x + crop2_default.width;
         in_crop1 || in_crop2
     });
 
@@ -115,15 +216,13 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> CropResult {
             }
         }
 
-        let left_y =
-            vertical_y_for_heads(&left_heads, default_y, frame_height, crop_height);
+        let left_y = vertical_y_for_heads(&left_heads, default_y, frame_height, crop_height);
 
-        let right_y =
-            vertical_y_for_heads(&right_heads, default_y, frame_height, crop_height);
+        let right_y = vertical_y_for_heads(&right_heads, default_y, frame_height, crop_height);
 
         let crop1 = CropArea::new(0.0, left_y, crop_width, crop_height);
         let crop2 = CropArea::new(crop_width, right_y, crop_width, crop_height);
-        return CropResult::Stacked(crop1, crop2);
+        return [crop1, crop2];
     }
 
     // Assign heads to crops based on which side of the frame they're closer to
@@ -209,5 +308,5 @@ fn halves(frame_width: f32, frame_height: f32, heads: &[&Hbb]) -> CropResult {
             }
         }
     }
-    CropResult::Stacked(crop1, crop2)
+    [crop1, crop2]
 }

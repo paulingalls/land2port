@@ -168,11 +168,7 @@ Based on the number of detected objects, the tool calculates optimal crop areas:
 - **2 objects**: 
   - If objects are close: Single crop containing both
   - If objects are far apart: Two stacked crops (when `--use-stack-crop` is enabled)
-- **3 objects**: 
-  - **Special case**: When heads are similar in size and equally spaced, creates optimized stacked crops:
-    - First crop: 9:6 aspect ratio for two heads (top portion of final 9:16)
-    - Second crop: 9:10 aspect ratio for single head (bottom portion of final 9:16)
-  - **Fallback**: Standard stacked crop logic for other 3-head scenarios
+- **3 objects** stay together when they fit in a single crop. With stacking enabled, spread-out faces use a split arrangement chosen for the shot.
 - **4 objects** stay together if they fit in a single crop. Otherwise, `--use-stack-crop` places the left pair on top and the right pair below when each pair fits in its own 9:8 crop.
 - **5 or more objects**, or four without a viable stack, use a single crop. It frames the group when possible, follows a subject with at least 1.5 times the area of every other subject, and otherwise centers on the frame.
 
@@ -221,13 +217,19 @@ The detector compares consecutive RGB thumbnails up to 160 pixels wide. It check
 During motion, a score below 0.15 can also signal a cut if it falls below half the preceding score. This helps when something briefly blocks the camera. At the start of a clip, only a score below 0.15 triggers a cut before the detector has a motion baseline. After a cut from a stable shot, one more comparison can use `--cut-similarity` to catch a single-frame insert. The detector also checks whether shifting one thumbnail aligns it with the other. A strong match after a shift indicates a camera pan, so the current shot continues.
 
 ### 5. Advanced 3-Head Cropping
-The tool includes sophisticated logic for handling 3-head scenarios:
-- **Smart Detection**: Automatically detects when 3 heads are similar in size and equally spaced
-- **Optimized Ratios**: Creates two crops with specific aspect ratios designed to work together:
-  - Top crop (9:6 ratio) captures two heads for the upper portion of the final 9:16 video
-  - Bottom crop (9:10 ratio) captures the third head for the lower portion
-- **Intelligent Positioning**: Positions the panes to include all three heads when using a stacked crop
-- **Fallback Logic**: Falls back to standard stacked crop behavior when the special case criteria aren't met
+
+With `--use-stack-crop`, three spread-out faces can use a 9:10 pane for one
+person and a 9:6 pane for the other two, with the left group on top. When equal
+panes would show a whole face twice, a split that shows each face once takes
+priority regardless of face sizes. Otherwise, similar sizes and spacing favor
+the unequal split when all three faces fit. If neither unequal arrangement can
+contain all three, the crop uses the standard equal panes.
+
+The chosen arrangement stays through small changes in face size and spacing.
+It can change when faces stop fitting or another unequal split can remove a
+duplicate. If one face is briefly lost, the usual two-face rule applies until
+the third face returns. The arrangement is remembered and checked again on
+return. Each cut starts a fresh choice.
 
 ### 6. Video Processing Strategies
 - **History Smoothing Processor** (default) uses buffered detections to follow

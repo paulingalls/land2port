@@ -440,3 +440,5 @@ fn repeated_panes_are_replaced_before_smoothing_and_detection_loss() {
     check(SimpleSmoothingVideoProcessor::new(), WINDOW);
     check(SimpleSmoothingVideoProcessor::new(), 0);
 }
+
+mod three_heads;

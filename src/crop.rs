@@ -3,7 +3,7 @@ use usls::Hbb;
 
 mod stacked_panes;
 mod three_heads;
-use three_heads::calculate_three_heads_crop;
+pub(crate) use three_heads::ThreeHeads;
 
 /// Represents a crop area in the image
 #[derive(Debug, Clone, PartialEq)]
@@ -360,12 +360,41 @@ pub fn calculate_crop_from_largest_head(
     ))
 }
 
+#[cfg(test)]
+fn calculate_three_heads_crop(
+    use_stack_crop: bool,
+    frame_width: f32,
+    frame_height: f32,
+    heads: &[&Hbb],
+) -> CropResult {
+    ThreeHeads::default().calculate(use_stack_crop, frame_width, frame_height, heads)
+}
+
+#[cfg(test)]
 pub fn calculate_crop(
     use_stack_crop: bool,
     is_graphic: bool,
     frame_width: f32,
     frame_height: f32,
     heads: &[&Hbb],
+) -> Result<CropResult> {
+    calculate_crop_for_shot(
+        use_stack_crop,
+        is_graphic,
+        frame_width,
+        frame_height,
+        heads,
+        &mut ThreeHeads::default(),
+    )
+}
+
+pub(crate) fn calculate_crop_for_shot(
+    use_stack_crop: bool,
+    is_graphic: bool,
+    frame_width: f32,
+    frame_height: f32,
+    heads: &[&Hbb],
+    three_heads: &mut ThreeHeads,
 ) -> Result<CropResult> {
     let candidate = match heads.len() {
         0 => calculate_no_heads_crop(frame_width, frame_height, is_graphic),
@@ -381,7 +410,7 @@ pub fn calculate_crop(
             heads[0],
             heads[1],
         ),
-        3 => calculate_three_heads_crop(
+        3 => three_heads.calculate(
             use_stack_crop,
             frame_width,
             frame_height,
@@ -1673,50 +1702,6 @@ mod tests {
                 assert!(head3_in_crop2, "Second crop should contain head3");
             }
             _ => panic!("Expected stacked crops for special three heads case"),
-        }
-    }
-
-    #[test]
-    fn test_calculate_three_heads_crop_fallback() {
-        let frame_width = 1920.0;
-        let frame_height = 1080.0;
-
-        // Create three heads that are NOT similar in size (should trigger fallback)
-        let head1 = Hbb::from_cxcywh(400.0, frame_height / 2.0, 100.0, 100.0);
-        let head2 = Hbb::from_cxcywh(960.0, frame_height / 2.0, 200.0, 200.0); // Much larger
-        let head3 = Hbb::from_cxcywh(1520.0, frame_height / 2.0, 100.0, 100.0);
-        let heads = vec![&head1, &head2, &head3];
-
-        let crop = calculate_three_heads_crop(true, frame_width, frame_height, &heads);
-
-        // Should fall back to the general stacked logic when special case doesn't apply
-        match crop {
-            CropResult::Stacked(crop1, crop2) => {
-                let expected_width = frame_width * 0.5;
-                let expected_height = expected_width * (8.0 / 9.0);
-
-                // Both crops maintain the 8:9 aspect ratio from half-stack dims
-                assert!((crop1.width - expected_width).abs() < 1.0);
-                assert!((crop2.width - expected_width).abs() < 1.0);
-                assert!((crop1.height - expected_height).abs() < 1.0);
-                assert!((crop2.height - expected_height).abs() < 1.0);
-
-                // Ensure crops remain within frame bounds
-                assert!(crop1.x >= 0.0 && crop1.x + crop1.width <= frame_width);
-                assert!(crop2.x >= 0.0 && crop2.x + crop2.width <= frame_width);
-                assert!(crop1.y >= 0.0 && crop1.y + crop1.height <= frame_height);
-                assert!(crop2.y >= 0.0 && crop2.y + crop2.height <= frame_height);
-
-                // Validate head coverage: left head in first crop, others covered by second
-                let head1_in_crop1 = head1.xmin() >= crop1.x && head1.xmax() <= crop1.x + crop1.width;
-                assert!(head1_in_crop1, "First crop should contain left head");
-
-                let head2_in_crop2 = head2.xmin() >= crop2.x && head2.xmax() <= crop2.x + crop2.width;
-                let head3_in_crop2 = head3.xmin() >= crop2.x && head3.xmax() <= crop2.x + crop2.width;
-                assert!(head2_in_crop2, "Second crop should contain middle head");
-                assert!(head3_in_crop2, "Second crop should contain right head");
-            }
-            _ => panic!("Expected stacked crop for fallback case"),
         }
     }
 
