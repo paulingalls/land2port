@@ -202,7 +202,7 @@ pub trait VideoProcessor {
 
         let mut deliver = |frame: DetectedFrame, viewer: &mut VideoSink| -> Result<()> {
             let (text_area_passes, text) = if args.prioritize_text
-                || (graphics.is_some() && frame.crop_objects(args).is_empty())
+                || (graphics.is_some() && !graphics::has_subject(&frame, args))
             {
                 observe_text(&mut text_model, &frame.image, args)?
             } else {
