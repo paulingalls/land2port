@@ -205,27 +205,28 @@ def check_head_fallback(root, binary, timeline, smoothers):
     check_body_fallback(root, binary, timeline, smoothers)
 
 
+def figure(x, y, hidden):
+    def shade(colour, light):
+        return tuple(int(channel * light) for channel in colour)
+
+    if y < 140 and not hidden:
+        colour = face_pixel(x, y + 55, [(0, 45)], False)
+        if colour != face_pixel(0, y + 55, [], False):
+            return colour
+    side = abs(x)
+    if 135 <= y < 220 and side < 39 * (1 - 0.28 * (y - 135) / 85):
+        return shade((37, 135, 64), 1.15 - x / 200 + 0.04 * ((x + y) % 5))
+    if 143 <= y < 236 and abs(side - (39 + (y - 135) * 0.11)) < max(7, 13 - (y - 135) / 16):
+        sleeve = (31, 115, 52) if y <= 167 else (154, 113, 92)
+        return shade(sleeve, 1.05 - x / 200)
+    if 214 <= y < 342 and abs(side - (22 + (y - 220) * 0.11)) < max(7, 22 - (y - 220) / 12):
+        return shade((45, 55, 88), 1.07 - x / 215)
+    if 333 < y < 347 and abs(side - (22 + 122 * 0.11)) < 15:
+        return (36, 28, 23)
+    return face_pixel(0, y, [], False)
+
+
 def check_body_fallback(root, binary, timeline, smoothers):
-    def figure(x, y, hidden):
-        def shade(colour, light):
-            return tuple(int(channel * light) for channel in colour)
-
-        if y < 140 and not hidden:
-            colour = face_pixel(x, y + 55, [(0, 45)], False)
-            if colour != face_pixel(0, y + 55, [], False):
-                return colour
-        side = abs(x)
-        if 135 <= y < 220 and side < 39 * (1 - 0.28 * (y - 135) / 85):
-            return shade((37, 135, 64), 1.15 - x / 200 + 0.04 * ((x + y) % 5))
-        if 143 <= y < 236 and abs(side - (39 + (y - 135) * 0.11)) < max(7, 13 - (y - 135) / 16):
-            sleeve = (31, 115, 52) if y <= 167 else (154, 113, 92)
-            return shade(sleeve, 1.05 - x / 200)
-        if 214 <= y < 342 and abs(side - (22 + (y - 220) * 0.11)) < max(7, 22 - (y - 220) / 12):
-            return shade((45, 55, 88), 1.07 - x / 215)
-        if 333 < y < 347 and abs(side - (22 + 122 * 0.11)) < 15:
-            return (36, 28, 23)
-        return face_pixel(0, y, [], False)
-
     opening = 8
     centres = [160] * (opening + 2) + list(range(180, 481, 20)) + [480] * 12
     source = root / "headless-body.mp4"

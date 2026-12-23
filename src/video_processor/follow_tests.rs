@@ -5,6 +5,7 @@ use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
 use usls::Hbb;
 
 mod body;
+mod standout;
 
 const SOURCE: (u32, u32) = (320, 180);
 const RATE: usize = 24;
@@ -50,6 +51,18 @@ fn render_sized<T>(
     frames: &[Frame],
     measure: impl FnMut(Picture<'_>) -> T,
 ) -> (Vec<T>, Vec<usize>, Vec<Selection>) {
+    render_timed(source, processor, window, flags, frames, None, measure)
+}
+
+fn render_timed<T>(
+    source: (u32, u32),
+    processor: impl VideoProcessor,
+    window: usize,
+    flags: &[&str],
+    frames: &[Frame],
+    clock: Option<(video_rs::ffmpeg::Rational, &[i64])>,
+    measure: impl FnMut(Picture<'_>) -> T,
+) -> (Vec<T>, Vec<usize>, Vec<Selection>) {
     let mut calls = Vec::new();
     let mut selected = Vec::new();
     let pictures = render_sequence(
@@ -62,7 +75,8 @@ fn render_sized<T>(
             .map(|_| Input::empty())
             .collect::<Vec<_>>(),
         |input, args| {
-            let mut followed = FollowedFaces::new((1, RATE as i32).into());
+            let time_base = clock.map_or((1, RATE as i32).into(), |(base, _)| base);
+            let mut followed = FollowedFaces::new(time_base);
             let mut still = StillFaces::new(RATE as f64);
             let mut ready = Vec::new();
             for (index, (input, scenario)) in input.into_iter().zip(frames).enumerate() {
@@ -88,7 +102,7 @@ fn render_sized<T>(
                     scenario.cut,
                     args,
                     &mut followed,
-                    index as i64,
+                    clock.map_or(index as i64, |(_, times)| times[index]),
                     Some(|_: &usls::Image| {
                         calls.push(index);
                         Ok(scenario.heads.iter().chain(&scenario.bodies).cloned().collect())
@@ -236,7 +250,7 @@ fn joint_inference_is_demanded_once_and_cannot_carry_identity_across_a_cut() {
         &frames,
         |_| (),
     );
-    assert_eq!(calls, [3, 4, 5, 7]);
+    assert_eq!(calls, [0, 3, 4, 5, 7, 8]);
     let selected: Vec<Vec<_>> = selected
         .into_iter()
         .map(|frame| {

@@ -168,3 +168,39 @@ fn prioritized_text_keeps_filtering_isolated_hits_in_history() {
     );
     assert!(!letterboxed.contains(&true), "{letterboxed:?}");
 }
+
+#[test]
+fn printed_people_leave_graphics_letterboxed_through_classifier_misses() {
+    let frames: Vec<_> = (0..24)
+        .map(|i| {
+            let mut frame = Input::subject(48.);
+            frame.graphic = true;
+            frame.cut = i == 0;
+            frame
+        })
+        .collect();
+    let letterboxed = render_sequence(
+        HistorySmoothingVideoProcessor::new(),
+        SOURCE,
+        12,
+        12,
+        &["--keep-text"],
+        &frames,
+        |input, args| {
+            let mut shot = GraphicShot::new(12.);
+            let mut out = Vec::new();
+            for (i, mut ready) in input.into_iter().enumerate() {
+                for object in &mut ready.frame.objects {
+                    *object = object.clone().with_name("head");
+                }
+                out.extend(shot.push(ready.frame, None, true, args, |_| {
+                    Ok(if (8..15).contains(&i) { 0.49 } else { 0.7 })
+                }).unwrap());
+            }
+            out.extend(shot.finish());
+            out
+        },
+        |p| p.row(99)[54] < 10,
+    );
+    assert!(letterboxed.iter().all(|&frame| frame), "{letterboxed:?}");
+}

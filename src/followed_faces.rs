@@ -5,8 +5,10 @@ use usls::{Hbb, Y};
 use video_rs::ffmpeg::Rational;
 
 mod body;
+mod standout;
 
 use body::{BodySupport, containing, contains, unique};
+use standout::Standout;
 
 pub(crate) fn continuation_limit(args: &Args) -> Option<f32> {
     (args.object == "face" && !args.no_follow).then_some((args.object_prob_threshold * 2.) / 3.)
@@ -75,7 +77,7 @@ impl Track {
                 ),
             )
         };
-        // Preserve the face's relative geometry so layout size rules and face
+        // Preserve the track's relative geometry so layout size rules and face
         // reacquisition use the same box, even as the head changes scale.
         let last = self.last.clone().with_cxcywh(
             observed.cx() + offset.0 * observed.width(),
@@ -134,6 +136,8 @@ pub(crate) struct FollowedFaces {
     tracks: Vec<Option<Track>>,
     previous_pts: Option<i64>,
     gap_ticks: i64,
+    face_seen: bool,
+    standout: Standout,
 }
 
 impl FollowedFaces {
@@ -141,6 +145,8 @@ impl FollowedFaces {
         Self {
             tracks: Vec::new(),
             previous_pts: None,
+            face_seen: false,
+            standout: Standout::new(time_base),
             // Round down to the last tick at or before a quarter second.
             gap_ticks: i64::from(time_base.denominator()) / (4 * i64::from(time_base.numerator())),
         }
@@ -167,6 +173,8 @@ impl FollowedFaces {
 
         if cut {
             self.tracks.clear();
+            self.face_seen = false;
+            self.standout.clear();
         }
         self.tracks.retain(|track| {
             track.as_ref().is_some_and(|track| {
@@ -175,7 +183,18 @@ impl FollowedFaces {
         });
         let previous_pts = self.previous_pts.replace(pts);
 
-        let candidates: Vec<_> = extract_objects_above_threshold(detection, &args.object, limit);
+        let threshold = if self.face_seen {
+            limit
+        } else {
+            args.object_prob_threshold
+        };
+        let candidates = extract_objects_above_threshold(detection, &args.object, threshold);
+        if !self.face_seen && !candidates.is_empty() {
+            self.face_seen = true;
+            self.tracks.clear();
+            self.standout.clear();
+        }
+
         let mut matches = Vec::new();
         let mut admitted: Vec<_> = candidates
             .iter()
@@ -214,13 +233,24 @@ impl FollowedFaces {
             .collect();
         let mut objects: Vec<_> = faces.iter().map(|track| track.last.clone()).collect();
         if let Some(joint) = joint
-            && self.tracks.iter().any(Option::is_some)
+            && (!self.face_seen || self.tracks.iter().any(Option::is_some))
         {
             let (heads, bodies): (Vec<_>, Vec<_>) = joint()?
                 .into_iter()
                 .filter(|b| matches!(b.name(), Some("head" | "body")))
                 .partition(|b| b.name() == Some("head"));
             let heads = self.match_heads(heads, &bodies, &objects, pts);
+            if !self.face_seen
+                && self.tracks.is_empty()
+                && let Some(head) = self.standout.observe(&heads, &bodies, pts)
+            {
+                let support = HeadSupport {
+                    observed: head.clone(),
+                    offset: (0., 0.),
+                    size: (1., 1.),
+                };
+                self.tracks.push(Some(Track::observe(head, pts, None, Some(support))));
+            }
             self.match_bodies(&bodies, &heads, &objects, pts, previous_pts);
             objects.extend(
                 self.tracks

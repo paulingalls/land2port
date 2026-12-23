@@ -1,6 +1,6 @@
 use super::*;
 
-fn person(left: f32, top: f32, right: f32, bottom: f32) -> Hbb {
+pub(super) fn person(left: f32, top: f32, right: f32, bottom: f32) -> Hbb {
     Hbb::default()
         .with_xyxy(left, top, right, bottom)
         .with_name("body")
@@ -97,7 +97,7 @@ fn the_crop_follows_the_body_and_returns_to_the_head_and_the_face() {
                 assert_eq!(selected[58], vec![(if direct_face { 236. } else { 222. }, 80.)]);
             }
             assert!(selected[86..].iter().all(Vec::is_empty));
-            assert!(calls.iter().all(|&i| i < 86));
+            assert_eq!(&calls[calls.partition_point(|&i| i < 86)..], [86, 87, 88, 89]);
         }
     }
 }

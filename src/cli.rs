@@ -49,9 +49,11 @@ pub struct Args {
     #[argh(option, default = "0.75")]
     pub object_prob_threshold: f32,
 
-    /// disable face continuation and DEIMv2-Wholebody34 N head and body fallback.
-    /// CPU and CoreML can use the head when a followed face is lost, or its
-    /// body when the head is also missing. CUDA and TensorRT skip both.
+    /// disable face continuation and DEIMv2-Wholebody34 N following.
+    /// On CPU and CoreML, a lone or dominant person seen from behind can start
+    /// following after a quarter second, until a face qualifies in the shot.
+    /// A followed face can continue by head or body. Confirmed graphics still
+    /// letterbox with --keep-text. CUDA and TensorRT skip joint-model following.
     #[argh(switch)]
     pub no_follow: bool,
 

@@ -14,7 +14,11 @@ pub(crate) fn enabled(args: &Args) -> bool {
 }
 
 pub(crate) fn has_subject(frame: &DetectedFrame, args: &Args) -> bool {
-    !frame.crop_objects(args).is_empty()
+    // A track started from behind can be a printed person on a graphic.
+    frame
+        .crop_objects(args)
+        .into_iter()
+        .any(|object| args.object != "face" || object.name() != Some("head"))
 }
 
 pub(crate) struct Graphics(Runtime<DINO>);
