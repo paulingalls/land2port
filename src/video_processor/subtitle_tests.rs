@@ -233,6 +233,21 @@ fn a_plain_shot_under_a_second_between_subtitled_shots_does_not_flash() {
 }
 
 #[test]
+fn a_brief_plain_shot_after_a_cropped_ending_stays_cropped() {
+    let times: Vec<_> = (0..=20).map(f64::from).chain([20.5]).collect();
+    check_parts(
+        &[
+            ("subtitles", true, &[pair(0.65), pair(0.65), pair(0.65)]),
+            ("long ending", false, &vec![vec![]; 17]),
+            ("brief plain shot", false, &[vec![]]),
+            ("more subtitles", true, &[pair(0.65)]),
+        ],
+        |part| part >= 2,
+        Some(&times),
+    );
+}
+
+#[test]
 fn a_long_stretch_without_subtitles_is_cropped_inside_one_shot() {
     // Wipes and dissolves join separate shots without a cut.
     let plain = |samples: usize| vec![vec![]; samples];
