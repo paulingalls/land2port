@@ -27,7 +27,7 @@ impl JointModel {
         Ok(Some(Self(model)))
     }
 
-    pub(crate) fn heads(&mut self, image: &Image) -> Result<Vec<Hbb>> {
+    pub(crate) fn detect(&mut self, image: &Image) -> Result<Vec<Hbb>> {
         let mut results = metrics::time("joint", || {
             inference::run(|| self.0.forward(std::slice::from_ref(image)))
         })

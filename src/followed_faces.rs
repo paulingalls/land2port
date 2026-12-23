@@ -126,7 +126,7 @@ impl FollowedFaces {
         args: &Args,
         pts: i64,
         cut: bool,
-        heads: Option<impl FnOnce() -> Result<Vec<Hbb>>>,
+        joint: Option<impl FnOnce() -> Result<Vec<Hbb>>>,
     ) -> Result<Vec<Hbb>> {
         let Some(limit) = continuation_limit(args) else {
             return Ok(extract_objects_above_threshold(
@@ -187,10 +187,11 @@ impl FollowedFaces {
             .map(|((face, _), previous)| Track::observe(face.clone(), pts, previous, None))
             .collect();
         let mut objects: Vec<_> = faces.iter().map(|track| track.last.clone()).collect();
-        if let Some(heads) = heads
+        if let Some(joint) = joint
             && self.tracks.iter().any(Option::is_some)
         {
-            self.complete_with_heads(heads()?, &mut objects, pts);
+            let heads = joint()?.into_iter().filter(|b| b.name() == Some("head")).collect();
+            self.complete_with_heads(heads, &mut objects, pts);
         }
         self.tracks.retain(Option::is_some);
         self.tracks.extend(faces.into_iter().map(Some));
