@@ -8,9 +8,11 @@ from follow_smoke import assert_centered_shirt, convert, decoded, figure, shirt_
 COUNT = 18
 
 
-def standout_source(root, *, slide=False):
+def standout_source(root, *, slide=False, scene_text=False):
     centre = 500 if slide else 160
     name = "printed-person" if slide else "turned-person"
+    if scene_text:
+        name += "-with-text"
     source = root / f"{name}.mp4"
     data = bytearray()
     for y in range(360):
@@ -31,6 +33,11 @@ def standout_source(root, *, slide=False):
             f"drawtext=font=Arial:text={text}:fontsize=48:fontcolor=white:x=20:y={y}"
             for text, y in [("EVENT GUIDE", 66), ("STAGE TIMES", 132)]
         )]
+    elif scene_text:
+        filters = [
+            "-vf",
+            "drawtext=font=Arial:text=LIVE CONCERT:fontsize=48:fontcolor=white:x=245:y=292",
+        ]
     subprocess.run([
         "ffmpeg", "-v", "error", "-f", "rawvideo", "-pixel_format", "rgb24",
         "-video_size", "640x360", "-framerate", "12", "-i", "-",
@@ -53,14 +60,19 @@ def check_standout_person(root, binary, timeline, source, name, flags):
         assert mean is not None and mean < 90, ("shirt before admission", mean)
         assert_centered_shirt(frames[3], "shirt at admission")
     assert_centered_shirt(frames[-1], name)
-    joint = stages(output).get("joint", {})
+    measured = stages(output)
+    if "--keep-text" in flags:
+        assert measured.get("graphics", {}).get("count", 0) > 0, measured
+    joint = measured.get("joint", {})
     assert joint.get("count") == COUNT, (name, joint)
 
 
 def check_standout(root, binary, timeline, smoothers):
     source = standout_source(root)
-    for name, flags in [*smoothers, ("text", ["--keep-text"])]:
+    for name, flags in smoothers:
         check_standout_person(root, binary, timeline, source, name, flags)
+    scene = standout_source(root, scene_text=True)
+    check_standout_person(root, binary, timeline, scene, "text", ["--keep-text"])
 
     slide = standout_source(root, slide=True)
     output = root / "printed-cropped.mp4"
