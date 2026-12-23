@@ -14,6 +14,17 @@ struct Track {
 }
 
 impl Track {
+    fn expected_center(&self, pts: i64) -> (f32, f32) {
+        // The source time base cancels in the ratio of elapsed intervals.
+        let (mut x, mut y) = (self.last.cx(), self.last.cy());
+        if let Some((previous, time)) = &self.previous {
+            let intervals = (pts - self.pts) as f64 / (self.pts - time) as f64;
+            x += ((x - previous.cx()) as f64 * intervals) as f32;
+            y += ((y - previous.cy()) as f64 * intervals) as f32;
+        }
+        (x, y)
+    }
+
     fn distance(&self, observed: &Hbb, pts: i64) -> Option<f32> {
         let width = self.last.width().max(observed.width());
         let height = self.last.height().max(observed.height());
@@ -23,14 +34,7 @@ impl Track {
             return None;
         }
 
-        // The source time base cancels in the ratio of elapsed intervals.
-        let (mut x, mut y) = (self.last.cx(), self.last.cy());
-        if let Some((previous, time)) = &self.previous {
-            let intervals = (pts - self.pts) as f64 / (self.pts - time) as f64;
-            x += ((x - previous.cx()) as f64 * intervals) as f32;
-            y += ((y - previous.cy()) as f64 * intervals) as f32;
-        }
-
+        let (x, y) = self.expected_center(pts);
         let dx = (observed.cx() - x) / width;
         let dy = (observed.cy() - y) / height;
         let distance = dx * dx + dy * dy;
