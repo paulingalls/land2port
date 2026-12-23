@@ -101,7 +101,7 @@ impl FollowedFaces {
             .iter()
             .zip(&matched_heads)
             .map(|(track, head)| {
-                let track = track.as_ref()?;
+                let track = track.as_ref().filter(|track| track.established)?;
                 if let Some(head) = head {
                     containing(bodies, (head.cx(), head.cy()), 0.)
                 } else if Some(track.pts) != previous_pts {

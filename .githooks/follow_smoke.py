@@ -9,6 +9,10 @@ from pathlib import Path
 from caption_frames import face_pixel
 
 
+# At 12 fps a face is established on its fourth frame. The joint model runs until then.
+UNSETTLED = 3
+
+
 def check_followed_face(root, binary, timeline, smoothers):
     # The unobscured opening seeds the track. The altered face scores between
     # the continuation limit and the default admission threshold as it moves.
@@ -46,7 +50,8 @@ def check_followed_face(root, binary, timeline, smoothers):
             str(binary), "--headless", "--device", "cpu:0", "--source", str(source),
             "--output-filepath", str(output), *flags,
         ], check=True)
-        assert "joint" not in stages(output), name
+        joint = stages(output).get("joint", {}).get("count", 0)
+        assert joint == (0 if name == "no-follow" else UNSETTLED), (name, joint)
         if timeline(output) != expected:
             raise SystemExit(f"{name}: followed face changed frame times")
         rgb = subprocess.check_output([
@@ -157,7 +162,7 @@ def check_turning_frames(root, binary, source, timeline, smoothers, opening, cou
                     hair.append(x)
         assert len(hair) > 700 and 105 < sum(hair) / len(hair) < 255, (name, len(hair))
         measured = stages(output)
-        assert measured.get("joint", {}).get("count") == count - opening, (name, measured)
+        assert measured.get("joint", {}).get("count") == count - opening + UNSETTLED, (name, measured)
         if name == "keep-text":
             assert "ocr" not in measured, measured
     print("Verified head fallback, source times, frame order and keep-text subject gating")
@@ -274,5 +279,5 @@ def check_body_fallback(root, binary, timeline, smoothers):
         assert timeline(output) == expected_times, name
         assert_centered_shirt(frames[-1], name)
         joint = stages(output).get("joint", {})
-        assert joint.get("count") == len(centres) - opening, (name, joint)
+        assert joint.get("count") == len(centres) - opening + UNSETTLED, (name, joint)
     print("Verified body fallback, source times and joint inference demand")

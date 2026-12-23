@@ -29,6 +29,8 @@ struct Track {
     previous: Option<(Hbb, i64)>,
     head: Option<HeadSupport>,
     body: Option<BodySupport>,
+    strong_since: Option<i64>,
+    established: bool,
 }
 
 struct HeadSupport {
@@ -53,10 +55,20 @@ impl Track {
         Self {
             last,
             pts,
+            strong_since: previous.as_ref().and_then(|track| track.strong_since),
+            established: previous.as_ref().is_some_and(|track| track.established),
             previous: previous.map(|track| (track.last, track.pts)),
             head,
             body: None,
         }
+    }
+
+    // One confident frame can be a chance face in a crowd. Only a face that
+    // stays confident may later hold the crop on weaker evidence.
+    fn confirm(mut self, confirmation_ticks: i64) -> Self {
+        let since = *self.strong_since.get_or_insert(self.pts);
+        self.established |= self.pts - since >= confirmation_ticks;
+        self
     }
 
     fn with_head(mut self, observed: Hbb, pts: i64) -> Self {
@@ -199,10 +211,6 @@ impl FollowedFaces {
             args.object_prob_threshold
         };
         let candidates = extract_objects_above_threshold(detection, &args.object, threshold);
-        if !self.face_seen && !candidates.is_empty() {
-            self.face_seen = true;
-            self.tracks.clear();
-        }
 
         let mut matches = Vec::new();
         let mut admitted: Vec<_> = candidates
@@ -214,7 +222,9 @@ impl FollowedFaces {
             .collect();
         for (index, face) in candidates.iter().enumerate() {
             for (id, track) in self.tracks.iter().flatten().enumerate() {
-                if let Some(distance) = track.distance(face, pts) {
+                if (admitted[index] || track.established)
+                    && let Some(distance) = track.distance(face, pts)
+                {
                     // A strong observation gets first claim even when a faint
                     // box is closer. Otherwise both could count as subjects.
                     matches.push((!admitted[index], distance, index, id));
@@ -238,11 +248,42 @@ impl FollowedFaces {
             .zip(admitted)
             .zip(previous)
             .filter(|((_, admitted), _)| *admitted)
-            .map(|((face, _), previous)| Track::observe(face.clone(), pts, previous, None))
+            .map(|((face, _), previous)| {
+                let track = Track::observe(face.clone(), pts, previous, None);
+                if face
+                    .confidence()
+                    .is_some_and(|score| score >= args.object_prob_threshold)
+                {
+                    track.confirm(self.standout.confirmation_ticks)
+                } else {
+                    track
+                }
+            })
             .collect();
-        let mut objects: Vec<_> = faces.iter().map(|track| track.last.clone()).collect();
+        if faces.iter().any(|track| track.established) {
+            if !self.face_seen {
+                self.tracks.retain(|track| {
+                    track
+                        .as_ref()
+                        .is_some_and(|track| track.last.name() != Some("head"))
+                });
+            }
+            self.face_seen = true;
+        }
+        // A chance face in the audience must not pull the crop off someone
+        // followed from behind, so a new face waits until it is established.
+        let holding =
+            !self.face_seen && self.tracks.iter().flatten().any(|track| track.established);
+        let mut objects: Vec<_> = faces
+            .iter()
+            .filter(|track| track.established || !holding)
+            .map(|track| track.last.clone())
+            .collect();
+        if !faces.is_empty() {
+            self.standout.clear();
+        }
         if let Some(joint) = joint
-            && (!self.face_seen || self.tracks.iter().any(Option::is_some))
+            && (!self.face_seen || self.tracks.iter().flatten().any(|track| track.established))
         {
             let (heads, bodies): (Vec<_>, Vec<_>) = joint()?
                 .into_iter()
@@ -250,7 +291,8 @@ impl FollowedFaces {
                 .partition(|b| b.name() == Some("head"));
             let heads = self.match_heads(heads, &bodies, &objects, pts);
             if !self.face_seen
-                && self.tracks.is_empty()
+                && !holding
+                && faces.is_empty()
                 && let Some(head) = self.standout.observe(&heads, &bodies, pts)
             {
                 let support = HeadSupport {
@@ -258,7 +300,9 @@ impl FollowedFaces {
                     offset: (0., 0.),
                     size: (1., 1.),
                 };
-                self.tracks.push(Some(Track::observe(head, pts, None, Some(support))));
+                let mut track = Track::observe(head, pts, None, Some(support));
+                track.established = true;
+                self.tracks.push(Some(track));
             }
             self.match_bodies(&bodies, &heads, &objects, pts, previous_pts);
             objects.extend(
@@ -292,7 +336,9 @@ impl FollowedFaces {
                 .iter()
                 .any(|body| contains(body, (head.cx(), head.cy()), 0.));
             for (id, track) in self.tracks.iter().enumerate() {
-                let Some(track) = track else { continue };
+                let Some(track) = track.as_ref().filter(|track| track.established) else {
+                    continue;
+                };
                 if !(track.on_body() && belongs_to_body)
                     && track
                         .head

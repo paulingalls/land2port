@@ -135,7 +135,7 @@ fn unclear_or_interrupted_candidates_keep_the_centered_crop() {
 }
 
 #[test]
-fn the_first_full_threshold_face_takes_over_and_a_cut_reopens_admission() {
+fn a_face_takes_over_after_a_quarter_second_and_a_cut_reopens_admission() {
     let frames: Vec<_> = (0..130)
         .map(|i| {
             let mut frame = person(83.);
@@ -156,7 +156,8 @@ fn the_first_full_threshold_face_takes_over_and_a_cut_reopens_admission() {
         |p| p.camera(SOURCE.0),
     );
     assert_eq!(selected[14], vec![(83., 106.)]);
-    assert_eq!(selected[32], vec![(244., 106.)]);
+    assert!(selected[32..38].iter().all(|frame| frame == &[(83., 106.)]));
+    assert_eq!(selected[38], vec![(244., 106.)]);
     assert!(selected[65..108].iter().all(Vec::is_empty));
     assert_eq!(selected[108], vec![(83., 106.)]);
     for (i, x) in [(29, 83.), (60, 244.), (100, 244.), (129, 83.)] {
@@ -178,4 +179,22 @@ fn an_uneven_source_clock_confirms_on_the_first_tick_at_or_after_the_quarter_sec
     );
     assert!(selected[..5].iter().all(Vec::is_empty));
     assert_eq!(selected[5], vec![(75., 106.)]);
+}
+
+#[test]
+fn a_chance_face_does_not_stop_following_someone_seen_from_behind() {
+    let mut frames = vec![person(83.); 48];
+    for i in [0, 1, 20] {
+        frames[i].faces = vec![face(244., 106., 36., 0.95)];
+    }
+    let (cameras, _, selected) = render(
+        HistorySmoothingVideoProcessor::new(),
+        WINDOW,
+        &[],
+        &frames,
+        |p| p.camera(SOURCE.0),
+    );
+    assert_eq!(selected[1], vec![(244., 106.)]);
+    assert!(selected[8..].iter().all(|frame| frame == &[(83., 106.)]));
+    assert!((cameras[47] - 83.).abs() < 10., "{cameras:?}");
 }

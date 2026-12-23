@@ -6,7 +6,7 @@ const DOMINANCE: f32 = 4.;
 
 pub(super) struct Standout {
     candidate: Option<Candidate>,
-    confirmation_ticks: i64,
+    pub(super) confirmation_ticks: i64,
 }
 
 struct Candidate {

@@ -316,14 +316,8 @@ fn a_body_already_supporting_another_head_cannot_carry_the_missing_face() {
             ..Frame::default()
         },
     ];
-    let (_, _, selected) = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &[],
-        &frames,
-        |_| (),
-    );
-    assert_eq!(selected[1], vec![(105., 80.)]);
+    let (_, _, selected) = render_settled(&[0], &[], &frames, |_| ());
+    assert_eq!(selected[2], vec![(105., 80.)]);
 }
 
 #[test]
@@ -339,14 +333,8 @@ fn a_body_showing_an_unfollowed_head_cannot_carry_the_missing_face() {
             ..Frame::default()
         },
     ];
-    let (_, _, selected) = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &[],
-        &frames,
-        |_| (),
-    );
-    assert!(selected[1].is_empty(), "{:?}", selected[1]);
+    let (_, _, selected) = render_settled(&[0], &[], &frames, |_| ());
+    assert!(selected[2].is_empty(), "{:?}", selected[2]);
 }
 
 #[test]
@@ -427,14 +415,8 @@ fn body_and_head_claims_keep_their_subject() {
             vec![vec![100.]; 4],
         ),
     ] {
-        let (_, _, selected) = render(
-            SimpleSmoothingVideoProcessor::new(),
-            0,
-            &["--use-stack-crop"],
-            &frames,
-            |_| (),
-        );
-        let centres: Vec<Vec<_>> = selected
+        let (_, _, selected) = render_settled(&[0], &["--use-stack-crop"], &frames, |_| ());
+        let centres: Vec<Vec<_>> = selected[1..]
             .iter()
             .map(|frame| frame.iter().map(|&(x, _)| x).collect())
             .collect();
@@ -453,6 +435,6 @@ fn joint_inference_stops_when_a_face_returns_to_its_body() {
         face_at(131.),
         face_at(131.),
     ];
-    let (_, calls, _) = render(SimpleSmoothingVideoProcessor::new(), 0, &[], &frames, |_| ());
-    assert_eq!(calls, [1, 2]);
+    let (_, calls, _) = render_settled(&[0], &[], &frames, |_| ());
+    assert_eq!(calls, [0, 2, 3]);
 }

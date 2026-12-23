@@ -33,6 +33,33 @@ fn head(x: f32, y: f32, size: f32) -> Hbb {
 
 type Selection = Vec<(f32, f32)>;
 
+/// Shows the scene at each given index again a quarter second later, which is how
+/// long a face must be seen before it can be followed.
+fn render_settled<T>(
+    settle: &[usize],
+    flags: &[&str],
+    frames: &[Frame],
+    measure: impl FnMut(Picture<'_>) -> T,
+) -> (Vec<T>, Vec<usize>, Vec<Selection>) {
+    let (mut settled, mut times, mut pts) = (Vec::new(), Vec::new(), 0);
+    for (index, frame) in frames.iter().enumerate() {
+        settled.push(frame.clone());
+        times.push(pts);
+        if settle.contains(&index) {
+            pts += RATE as i64 / 4;
+            settled.push(Frame {
+                cut: false,
+                ..frame.clone()
+            });
+            times.push(pts);
+        }
+        pts += 1;
+    }
+    let clock = Some(((1, RATE as i32).into(), times.as_slice()));
+    let simple = SimpleSmoothingVideoProcessor::new();
+    render_timed(SOURCE, simple, 0, flags, &settled, clock, measure)
+}
+
 fn render<T>(
     processor: impl VideoProcessor,
     window: usize,
@@ -243,14 +270,8 @@ fn joint_inference_is_demanded_once_and_cannot_carry_identity_across_a_cut() {
             ..Frame::default()
         },
     ];
-    let (_, calls, selected) = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &[],
-        &frames,
-        |_| (),
-    );
-    assert_eq!(calls, [0, 3, 4, 5, 7, 8]);
+    let (_, calls, selected) = render_settled(&[1], &[], &frames, |_| ());
+    assert_eq!(calls, [0, 1, 4, 5, 6, 8, 9]);
     let selected: Vec<Vec<_>> = selected
         .into_iter()
         .map(|frame| {
@@ -264,6 +285,7 @@ fn joint_inference_is_demanded_once_and_cannot_carry_identity_across_a_cut() {
         selected,
         [
             vec![],
+            vec![(90, 100), (155, 100)],
             vec![(90, 100), (155, 100)],
             vec![(155, 100), (90, 100)],
             vec![(155, 100), (90, 100)],
@@ -306,13 +328,14 @@ fn a_lost_face_does_not_take_a_neighbours_or_a_passing_head() {
             ..Frame::default()
         },
     ];
-    let simple = SimpleSmoothingVideoProcessor::new();
-    let (_, _, selected) = render(simple, 0, &[], &frames, |_| ());
+    let (_, _, selected) = render_settled(&[0, 2], &[], &frames, |_| ());
     assert_eq!(
         selected,
         [
             vec![(90., 100.), (112., 100.)],
+            vec![(90., 100.), (112., 100.)],
             vec![(112., 100.)],
+            vec![(90., 100.)],
             vec![(90., 100.)],
             vec![(90., 100.)],
             vec![],
@@ -399,39 +422,11 @@ fn turning_away_preserves_dominance_and_admits_new_faces_normally() {
         visible[i].faces.push(face(x, 100., size, 0.95));
     }
     let camera = |p: Picture<'_>| p.camera(SOURCE.0);
-    let baseline = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &[],
-        &visible,
-        camera,
-    )
-    .0;
-    let candidate = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &[],
-        &scenes,
-        camera,
-    )
-    .0;
+    let baseline = render_settled(&[0, 2], &[], &visible, camera).0;
+    let candidate = render_settled(&[0, 2], &[], &scenes, camera).0;
     assert_eq!(candidate, baseline);
     let pane = |p: Picture<'_>| (p.row(40).to_vec(), p.row(200).to_vec());
-    let baseline = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &["--use-stack-crop"],
-        &visible,
-        pane,
-    )
-    .0;
-    let candidate = render(
-        SimpleSmoothingVideoProcessor::new(),
-        0,
-        &["--use-stack-crop"],
-        &scenes,
-        pane,
-    )
-    .0;
+    let baseline = render_settled(&[0, 2], &["--use-stack-crop"], &visible, pane).0;
+    let candidate = render_settled(&[0, 2], &["--use-stack-crop"], &scenes, pane).0;
     assert_eq!(candidate, baseline, "new face should give the same layout");
 }

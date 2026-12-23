@@ -122,11 +122,12 @@ fn only_a_matching_face_can_use_the_inclusive_continuation_limit() {
             &[
                 (0, false, &[(65., limit), (250., limit)]),
                 (1, false, &[(65., admission), (74., limit), (250., limit)]),
-                (2, false, &[(81., limit), (85., limit), (250., limit)]),
-                (3, false, &[(97., limit), (106., admission)]),
-                (4, false, &[(130., f32::from_bits(limit.to_bits() - 1))]),
-                (5, false, &[(240., admission)]),
-                (6, true, &[(50., limit), (150., limit), (240., limit)]),
+                (16, false, &[(65., admission), (74., limit), (250., limit)]),
+                (17, false, &[(81., limit), (85., limit), (250., limit)]),
+                (18, false, &[(97., limit), (106., admission)]),
+                (19, false, &[(130., f32::from_bits(limit.to_bits() - 1))]),
+                (20, false, &[(240., admission)]),
+                (21, true, &[(50., limit), (150., limit), (240., limit)]),
             ],
             false,
         );
@@ -134,6 +135,7 @@ fn only_a_matching_face_can_use_the_inclusive_continuation_limit() {
             faces,
             [
                 vec![],
+                vec![65.],
                 vec![65.],
                 vec![81.],
                 vec![106.],
@@ -143,12 +145,42 @@ fn only_a_matching_face_can_use_the_inclusive_continuation_limit() {
             ],
             "admission at {threshold}"
         );
-        camera_near(pictures[2].camera, 81.);
-        camera_near(pictures[6].camera, 160.);
+        camera_near(pictures[3].camera, 81.);
+        camera_near(pictures[7].camera, 160.);
         if threshold == "0.30" {
             let args = Args::from_args(&["land2port"], &flags).unwrap();
             assert!(config::build_config(&args).unwrap().class_confs()[0] <= limit);
         }
+    }
+}
+
+#[test]
+fn a_face_holds_the_crop_only_after_a_quarter_second_of_full_confidence() {
+    for (seen, kept) in [(0, false), (14, false), (15, true)] {
+        let (faces, pictures) = scored(
+            &[],
+            (1, 60).into(),
+            &[
+                (0, false, &[(65., 0.9)]),
+                (7, false, &[(65., 0.5)]),
+                (
+                    seen.max(8),
+                    false,
+                    &[(65., if seen > 0 { 0.9 } else { 0.5 })],
+                ),
+                (30, false, &[(85., 0.5)]),
+                (31, false, &[(250., 0.75)]),
+            ],
+            false,
+        );
+        assert_eq!(faces[1], Vec::<f32>::new(), "one sighting must not follow");
+        assert_eq!(
+            faces[3],
+            if kept { vec![85.] } else { vec![] },
+            "seen={seen}"
+        );
+        camera_near(pictures[3].camera, if kept { 85. } else { 65. });
+        assert_eq!(faces[4], vec![250.]);
     }
 }
 
@@ -160,8 +192,8 @@ fn a_cut_forgets_a_face_at_its_predicted_position() {
             (1, 60).into(),
             &[
                 (0, false, &[(55., 0.9)]),
-                (1, false, &[(70., 0.9)]),
-                (2, cut, &[(85., 0.5)]),
+                (15, false, &[(70., 0.9)]),
+                (30, cut, &[(85., 0.5)]),
             ],
             false,
         );
@@ -184,8 +216,9 @@ fn a_missing_face_has_an_inclusive_quarter_second_on_the_source_clock() {
         let returned = 65. + 10. * gap as f32 / interval as f32;
         let (faces, pictures) = scored(
             &[],
-            (1, base).into(),
+            (1, base as i32).into(),
             &[
+                (start - base / 4, false, &[(55., 0.9)]),
                 (start, false, &[(55., 0.9)]),
                 (start + interval, false, &[(65., 0.9)]),
                 (start + interval + missing, false, &[]),
@@ -195,12 +228,12 @@ fn a_missing_face_has_an_inclusive_quarter_second_on_the_source_clock() {
             false,
         );
         assert_eq!(
-            faces[3],
+            faces[4],
             if kept { vec![returned] } else { vec![] },
             "base={base}, start={start}, gap={gap}"
         );
-        camera_near(pictures[3].camera, if kept { returned } else { 65. });
-        assert_eq!(faces[4], vec![250.]);
+        camera_near(pictures[4].camera, if kept { returned } else { 65. });
+        assert_eq!(faces[5], vec![250.]);
     }
 }
 
@@ -209,10 +242,14 @@ fn consecutive_observations_can_span_a_long_frame() {
     let (faces, _) = scored(
         &[],
         (1, 1000).into(),
-        &[(0, false, &[(60., 0.75)]), (400, false, &[(70., 0.50)])],
+        &[
+            (0, false, &[(60., 0.75)]),
+            (400, false, &[(60., 0.75)]),
+            (800, false, &[(70., 0.50)]),
+        ],
         false,
     );
-    assert_eq!(faces, [vec![60.], vec![70.]]);
+    assert_eq!(faces, [vec![60.], vec![60.], vec![70.]]);
 }
 
 #[test]
@@ -231,7 +268,8 @@ fn a_faint_face_of_another_size_or_height_is_not_the_followed_one() {
             followed.select(&detection, &args, pts, false, None::<fn() -> Result<Vec<usls::Hbb>>>).unwrap().len()
         };
         assert_eq!(select(0, 24., 60., 0.9), 1);
-        select(1, size, y, 0.5)
+        assert_eq!(select(15, 24., 60., 0.9), 1);
+        select(16, size, y, 0.5)
     });
     assert_eq!(kept, [1, 0, 0]);
 }
@@ -243,17 +281,19 @@ fn a_crossing_does_not_count_one_observation_twice() {
         (1, 60).into(),
         &[
             (0, false, &[(100., 0.9), (220., 0.9)]),
-            (1, false, &[(200., 0.9), (120., 0.9)]),
-            (2, false, &[(140., 0.5), (180., 0.5)]),
-            (3, false, &[(160., 0.5)]),
-            (4, false, &[(140., 0.5), (180., 0.5)]),
-            (5, false, &[(120., 0.5), (200., 0.5)]),
+            (15, false, &[(100., 0.9), (220., 0.9)]),
+            (16, false, &[(200., 0.9), (120., 0.9)]),
+            (17, false, &[(140., 0.5), (180., 0.5)]),
+            (18, false, &[(160., 0.5)]),
+            (19, false, &[(140., 0.5), (180., 0.5)]),
+            (20, false, &[(120., 0.5), (200., 0.5)]),
         ],
         false,
     );
     assert_eq!(
         faces,
         [
+            vec![100., 220.],
             vec![100., 220.],
             vec![200., 120.],
             vec![140., 180.],
@@ -262,9 +302,9 @@ fn a_crossing_does_not_count_one_observation_twice() {
             vec![120., 200.],
         ]
     );
-    camera_near(pictures[3].camera, 160.);
+    camera_near(pictures[4].camera, 160.);
     assert!(
-        pictures[5].split_subjects,
+        pictures[6].split_subjects,
         "separated faces disappeared from the rendered crop"
     );
 }

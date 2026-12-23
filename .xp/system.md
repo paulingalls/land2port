@@ -15,18 +15,20 @@ Whisper transcribes over the OpenAI API. Checks use `cargo test`, Python 3
 
 **Flow**: `video_source` decodes with integer timestamps → YOLO detects →
 `CutDetector` reads source pixels → `followed_faces` selects subjects. A new
-face needs the full threshold. A same-shot match can continue at two thirds of
-it, including after a source-time gap of up to 0.25 seconds. On CPU and CoreML,
-if a followed face is missing, DEIMv2-Wholebody34 N runs on the source frame.
+face needs the full threshold. Once it has met that threshold for a quarter second
+of source time it is established: a same-shot match can continue at two thirds of
+it, including after a source-time gap of up to 0.25 seconds. A face that never
+settles, such as a chance one in a crowd, gets no such support. On CPU and CoreML,
+if an established face is missing, DEIMv2-Wholebody34 N runs on the source frame.
 A matching head carries a face-sized box. If face and head are missing, the
 same inference can supply the associated body. The box follows travel shared
 by both edges on each axis. A contested or missed body ends body support until
-a face or head returns. The joint model also runs until the first face reaches the
-full threshold in a shot. Before it, a head inside a body can start following after a
+a face or head returns. The joint model also runs until the first face in a shot is
+established. Before it, a head inside a body can start following after a
 quarter second of consecutive observations. Its area must be under half its
 body's, and it must be alone or have at least four times every rival head's area. Bodies
-without heads compete by the same ratio against its body. The first face takes
-over and only faces can start tracks until the next cut. A cut clears the matches
+without heads compete by the same ratio against its body. The first established
+face takes over and only faces can start tracks until the next cut. A cut clears the matches
 and pending admission. CUDA and TensorRT disable joint-model following before
 provider setup and report it on stderr. `--no-follow` and other objects use the
 full threshold and skip the joint model → `still_faces` drops posters and may
