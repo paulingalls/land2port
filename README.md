@@ -16,7 +16,7 @@ Land2Port detects subjects such as faces or heads in landscape video and crops t
 - **⚡ Smooth Transitions**: Prevents jarring crop changes with intelligent smoothing
 - **🔧 Flexible Configuration**: Extensive command-line options for customization
 - **🎥 Cut Detection**: Intelligent scene cut detection to optimize processing
-- **🖼️ Text Preservation**: Optional full-frame preservation of text graphics with PaddleOCR and CLIP ViT-B/32
+- **🖼️ Text Preservation**: Optional full-frame preservation of text graphics and burned-in subtitles
 - **🎯 Specialized Processors**: Multiple video processing strategies:
   - **History Smoothing Processor**: Looks ahead to pan with moving subjects
   - **Simple Smoothing Processor**: Fast processing with basic smoothing for performance
@@ -129,7 +129,7 @@ cargo run --release -- \
 - `--cut-start <FLOAT>`: Cut start threshold (default: `0.8`)
 
 #### Text Processing Options
-- `--keep-text`: Letterbox confirmed text graphics when the selected subjects are absent
+- `--keep-text`: Letterbox confirmed text graphics and shots with qualifying burned-in subtitles
 - `--prioritize-text`: Letterbox when detected text meets the area threshold, regardless of selected subjects. Overrides `--keep-text`.
 - `--text-area-threshold <FLOAT>`: Text area threshold for PaddleOCR model text detection - percentage of frame area covered by detected text (default: `0.008`)
 - `--text-prob-threshold <FLOAT>`: Text probability threshold - minimum confidence for text detections (default: `0.85`)
@@ -208,6 +208,20 @@ opens centred, and text graphics can still use the full frame.
   A graphic that does not fill its shot must last at least one second, so a
   brief gap in detection does not flash a letterbox. In 4K video, buffer
   limits can still let a shorter one through.
+- Before converting a local regular file, effective `--keep-text` also scans
+  the lower 40% of the picture with OCR at each cut and about once per source
+  second. Vertically adjacent lines with a common horizontal centre and
+  different left edges qualify when both positions hold across three
+  consecutive samples. The centre can be off to one side of the frame.
+  A single line can also qualify by matching either line of a confirmed pair
+  in both position coordinates anywhere in the same clip.
+- A qualifying shot is letterboxed from its cut through its end, including
+  subtitle gaps and late arrivals, even with a selected subject. A two-line
+  position held for under about two seconds in every shot stays cropped when
+  a subject is present. Successive subtitles can hold the same position.
+  For other sources the converter prints a skip message and continues with
+  the graphics check. In a 10-second 1080p CPU run, the scan took about
+  1.7 seconds, including 0.46 seconds for ten OCR calls.
 - `--prioritize-text` uses the PaddleOCR thresholds frame by frame, including
   frames with selected subjects. It takes precedence when both flags are set.
 - Effective `--keep-text` loads the quantized CLIP image encoder at startup.

@@ -81,7 +81,11 @@ fn check_shots(shots: &[(&str, bool, &[Vec<Line>])], source_times: Option<&[f64]
 fn off_centre_pair_supplies_anchors_to_earlier_and_later_shots() {
     check_shots(
         &[
-            ("earlier upper line", true, &[vec![line(0.65, 0.80, 0.24)]]),
+            (
+                "earlier upper line and unrelated text",
+                true,
+                &[vec![line(0.65, 0.80, 0.24), line(0.20, 0.86, 0.16)]],
+            ),
             ("plain cut", false, &[vec![]]),
             (
                 "late off-centre pair and gap",
@@ -132,6 +136,11 @@ fn straps_transient_pairs_cut_pairs_and_drifting_pairs_stay_cropped() {
                     nearly_centred_strap.clone(),
                     nearly_centred_strap,
                 ],
+            ),
+            (
+                "left-aligned strap at a confirmed line",
+                false,
+                &[vec![line(0.65, 0.80, 0.32), line(0.60, 0.86, 0.22)]],
             ),
             ("one sample", false, &[vec![], pair(0.65), vec![]]),
             ("two samples", false, &[pair(0.37), pair(0.37)]),

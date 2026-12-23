@@ -32,14 +32,14 @@ impl Line {
         self.centre.1 >= 0.6 && self.width >= 0.06 && (0.025..=0.12).contains(&self.height)
     }
 
-    fn forms_pair(self, lower: Self) -> bool {
+    fn adjacent(self, lower: Self) -> bool {
         let small = self.height.min(lower.height);
         let gap = lower.centre.1 - self.centre.1 - (self.height + lower.height) / 2.;
-        let left = |line: Self| line.centre.0 - line.width / 2.;
-        (-0.5 * small..=0.8 * small).contains(&gap)
-            && self.height.max(lower.height) <= 1.5 * small
-            && (self.centre.0 - lower.centre.0).abs() <= CENTRED
-            && (left(self) - left(lower)).abs() > CENTRED
+        (-0.5 * small..=0.8 * small).contains(&gap) && self.height.max(lower.height) <= 1.5 * small
+    }
+
+    fn left(self) -> f32 {
+        self.centre.0 - self.width / 2.
     }
 }
 
@@ -100,21 +100,32 @@ impl Scan {
         lines.retain(|line| line.eligible());
         lines.sort_unstable_by(|a, b| a.centre.1.total_cmp(&b.centre.1));
         let shot = self.shots.last_mut().unwrap();
-        if let [line] = lines.as_slice()
-            && !shot.confirmed
-            && shot.singles.last() != Some(&line.centre)
-        {
-            shot.singles.push(line.centre);
+        let mut pairs = Vec::new();
+        let mut grouped = vec![false; lines.len()];
+        for (index, &upper) in lines.iter().enumerate() {
+            for (lower_index, &lower) in lines.iter().enumerate().skip(index + 1) {
+                if !upper.adjacent(lower) {
+                    continue;
+                }
+                let centred = (upper.centre.0 - lower.centre.0).abs() <= CENTRED;
+                let left_aligned = (upper.left() - lower.left()).abs() <= CENTRED;
+                if centred || left_aligned {
+                    grouped[index] = true;
+                    grouped[lower_index] = true;
+                }
+                if centred && !left_aligned {
+                    pairs.push(Pair(upper.centre, lower.centre));
+                }
+            }
         }
 
-        let mut pairs = Vec::new();
-        for (index, &upper) in lines.iter().enumerate() {
-            pairs.extend(
-                lines[index + 1..]
-                    .iter()
-                    .filter(|&&lower| upper.forms_pair(lower))
-                    .map(|lower| Pair(upper.centre, lower.centre)),
-            );
+        // A transient pair or strap cannot qualify through just one of its lines.
+        if !shot.confirmed {
+            for (line, grouped) in lines.into_iter().zip(grouped) {
+                if !grouped && shot.singles.last() != Some(&line.centre) {
+                    shot.singles.push(line.centre);
+                }
+            }
         }
         for &start in &self.steady_starts {
             if pairs.iter().any(|&pair| start.matches(pair)) {
@@ -176,7 +187,7 @@ impl ShotLayouts {
 
 pub(crate) fn scan(args: &Args) -> Result<Option<ShotLayouts>> {
     if !Path::new(&args.source).is_file() {
-        eprintln!("Subtitle scan skipped: source is not a local regular file");
+        eprintln!("Subtitle scan skipped. A local regular file is required.");
         return Ok(None);
     }
     metrics::time("subtitle_scan", || {

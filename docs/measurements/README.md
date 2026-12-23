@@ -82,3 +82,18 @@ The 0.3.0 row applies its text rule to single frames. Later rows read the layout
 the converter delivered. Unseen samples are shots the previous version
 letterboxed, labelled by eye before the new build was scored, so they cannot show
 graphics that both versions miss.
+
+## subtitles.tsv
+
+Append one row per version and cohort. Count whole shots with effective
+`--keep-text`. The milestone uses the last appended row for each cohort.
+
+| Column | Meaning |
+| --- | --- |
+| `date` | Measurement date |
+| `version` | Version of the binary |
+| `tuned` | `yes` for footage used to develop the rule, `no` for unseen footage |
+| `subtitled` | Shots with burned-in subtitles |
+| `kept` | Subtitled shots letterboxed from the cut through the last frame |
+| `plain` | Shots expected to stay cropped, including straps over a subject |
+| `letterboxed` | Plain shots wrongly letterboxed |
