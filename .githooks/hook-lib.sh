@@ -27,7 +27,9 @@ secrets_scan_index() {
 
 secrets_scan_push() {
   secrets_require_gitleaks || return 1
-  push_remote="$1"
+  # gitleaks splits --log-opts on spaces and passes when git then fails, so a
+  # path or URL with a space would go unscanned. "?" is git's one-character glob.
+  push_remote="$(printf '%s' "$1" | tr ' ' '?')"
   refs=0
   while read -r local_ref local_sha remote_ref remote_sha; do
     refs=$((refs + 1))
