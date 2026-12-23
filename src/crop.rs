@@ -2,6 +2,8 @@ use anyhow::Result;
 use usls::Hbb;
 
 mod stacked_panes;
+mod three_heads;
+pub(crate) use three_heads::ThreeHeads;
 
 /// Represents a crop area in the image
 #[derive(Debug, Clone, PartialEq)]
@@ -256,235 +258,6 @@ pub fn calculate_two_heads_crop(
     }
 }
 
-/// Calculates crop area for three heads
-pub fn calculate_three_heads_crop(
-    use_stack_crop: bool,
-    frame_width: f32,
-    frame_height: f32,
-    heads: &[&Hbb],
-) -> CropResult {
-    let bbox = calculate_bounding_box(heads);
-
-    if bbox.width <= frame_height * (3.0 / 4.0) {
-        let center_x = center_x_of_bbox(&bbox);
-        return CropResult::Single(make_single_crop_centered(
-            center_x,
-            frame_width,
-            frame_height,
-        ));
-    }
-
-    if use_stack_crop {
-        // Check if heads are roughly the same size
-        let areas: Vec<f32> = heads.iter().map(|h| h.width() * h.height()).collect();
-        let min_area = areas.iter().fold(f32::MAX, |a, &b| a.min(b));
-        let max_area = areas.iter().fold(f32::MIN, |a, &b| a.max(b));
-        let size_ratio = max_area / min_area;
-        let similar_size = size_ratio <= 2.5;
-
-        // Sort the head references left-to-right by horizontal center (NaN-safe),
-        // and reuse that ordering for both the spacing check and the
-        // left/middle/right identification below.
-        let mut sorted_heads = heads.to_vec();
-        sorted_heads.sort_by(|a, b| a.cx().total_cmp(&b.cx()));
-        let sorted_centers: Vec<f32> = sorted_heads.iter().map(|h| h.cx()).collect();
-
-        let spacing1 = sorted_centers[1] - sorted_centers[0];
-        let spacing2 = sorted_centers[2] - sorted_centers[1];
-        let spacing_ratio = spacing1.max(spacing2) / spacing1.min(spacing2);
-        let equally_spaced = spacing_ratio <= 2.0;
-
-        if similar_size && equally_spaced {
-            // Create special stacked crop designed to work together for 9:16 final image
-            let stack_height = frame_height * 0.8; // 80% of frame height
-            let double_width = stack_height * 1.5; // 9:6 aspect ratio
-            let single_width = stack_height * 0.9; // 9:10 aspect ratio
-            let default_y = frame_height * 0.1; // 10% from top
-
-            // Heads in left-to-right order (no fragile tolerance matching).
-            let left_head = sorted_heads[0];
-            let middle_head = sorted_heads[1];
-            let right_head = sorted_heads[2];
-
-            let left_area = left_head.width() * left_head.height();
-            let right_area = right_head.width() * right_head.height();
-
-            if left_area > right_area {
-                // Top crop: single left head (9:10)
-                let mut top_x = left_head.cx() - single_width / 2.0;
-                top_x = top_x.max(0.0).min(frame_width - single_width);
-                let top_y = vertical_y_for_heads(&[left_head], default_y, frame_height, stack_height);
-
-                // Bottom crop: two right heads (9:6)
-                let min_x = middle_head.xmin().min(right_head.xmin());
-                let max_x = middle_head.xmax().max(right_head.xmax());
-                let center_between_two = (min_x + max_x) / 2.0;
-
-                let mut bottom_x = center_between_two - double_width / 2.0;
-                bottom_x = bottom_x.max(0.0).min(frame_width - double_width);
-                let bottom_y = vertical_y_for_heads(&[middle_head, right_head], default_y, frame_height, stack_height);
-
-                let top_crop = CropArea::new(top_x, top_y, single_width, stack_height);
-                let bottom_crop = CropArea::new(bottom_x, bottom_y, double_width, stack_height);
-
-                return CropResult::Stacked(top_crop, bottom_crop);
-            } else {
-                // Top crop: two left heads (9:6)
-                let min_x = left_head.xmin().min(middle_head.xmin());
-                let max_x = left_head.xmax().max(middle_head.xmax());
-                let center_between_two = (min_x + max_x) / 2.0;
-
-                let mut top_x = center_between_two - double_width / 2.0;
-                top_x = top_x.max(0.0).min(frame_width - double_width);
-                let top_y = vertical_y_for_heads(&[left_head, middle_head], default_y, frame_height, stack_height);
-
-                // Bottom crop: single right head (9:10)
-                let mut bottom_x = right_head.cx() - single_width / 2.0;
-                bottom_x = bottom_x.max(0.0).min(frame_width - single_width);
-                let bottom_y = vertical_y_for_heads(&[right_head], default_y, frame_height, stack_height);
-                
-                let top_crop = CropArea::new(top_x, top_y, double_width, stack_height);
-                let bottom_crop = CropArea::new(bottom_x, bottom_y, single_width, stack_height);
-
-                return CropResult::Stacked(top_crop, bottom_crop);
-            }
-        } else {
-            // Mirror the two-heads stacked crop: two half-width crops side-by-side with 8:9 height
-            let (crop_width, crop_height, default_y) = half_stack_dims(frame_width, frame_height);
-
-            // Default crop positions
-            let mut x1 = 0.0;
-            let mut x2 = crop_width;
-            let mut crop1_y = default_y;
-            let mut crop2_y = default_y;
-            let crop1_default = CropArea::new(x1, crop1_y, crop_width, crop_height);
-            let crop2_default = CropArea::new(x2, crop2_y, crop_width, crop_height);
-
-            // Check if all heads are fully contained in at least one default crop
-            let all_heads_contained = heads.iter().all(|head| {
-                let head_xmin = head.xmin();
-                let head_xmax = head.xmax();
-                let in_crop1 = head_xmin >= crop1_default.x
-                    && head_xmax <= crop1_default.x + crop1_default.width;
-                let in_crop2 = head_xmin >= crop2_default.x
-                    && head_xmax <= crop2_default.x + crop2_default.width;
-                in_crop1 || in_crop2
-            });
-
-            if all_heads_contained {
-                // Vertically adjust crops while keeping default x positions
-                let frame_center = frame_width / 2.0;
-                let mut left_heads = Vec::new();
-                let mut right_heads = Vec::new();
-                for head in heads {
-                    if head.cx() < frame_center {
-                        left_heads.push(*head);
-                    } else {
-                        right_heads.push(*head);
-                    }
-                }
-
-                let left_y =
-                    vertical_y_for_heads(&left_heads, default_y, frame_height, crop_height);
-
-                let right_y =
-                    vertical_y_for_heads(&right_heads, default_y, frame_height, crop_height);
-
-                let crop1 = CropArea::new(0.0, left_y, crop_width, crop_height);
-                let crop2 = CropArea::new(crop_width, right_y, crop_width, crop_height);
-                return CropResult::Stacked(crop1, crop2);
-            }
-
-            // Assign heads to crops based on which side of the frame they're closer to
-            let frame_center = frame_width / 2.0;
-            let mut crop1_heads = Vec::new();
-            let mut crop2_heads = Vec::new();
-            for head in heads {
-                if head.cx() < frame_center {
-                    crop1_heads.push(*head);
-                } else {
-                    crop2_heads.push(*head);
-                }
-            }
-
-            // Vertical positioning per side (top/bottom bias like two-heads)
-            if !crop1_heads.is_empty() {
-                crop1_y = vertical_y_for_heads(&crop1_heads, default_y, frame_height, crop_height);
-            }
-
-            if !crop2_heads.is_empty() {
-                crop2_y = vertical_y_for_heads(&crop2_heads, default_y, frame_height, crop_height);
-            }
-
-            // Horizontal positioning to contain assigned heads
-            if !crop1_heads.is_empty() {
-                let min_x = crop1_heads
-                    .iter()
-                    .map(|h| h.xmin())
-                    .fold(f32::MAX, f32::min);
-                let max_x = crop1_heads
-                    .iter()
-                    .map(|h| h.xmax())
-                    .fold(f32::MIN, f32::max);
-                if max_x - min_x > crop_width {
-                    x1 = (min_x + max_x - crop_width) / 2.0;
-                } else {
-                    x1 = min_x;
-                }
-                // Clamp within its half
-                x1 = x1.max(0.0).min(crop_width);
-            }
-
-            if !crop2_heads.is_empty() {
-                let min_x = crop2_heads
-                    .iter()
-                    .map(|h| h.xmin())
-                    .fold(f32::MAX, f32::min);
-                let max_x = crop2_heads
-                    .iter()
-                    .map(|h| h.xmax())
-                    .fold(f32::MIN, f32::max);
-                if max_x - min_x > crop_width {
-                    x2 = (min_x + max_x - crop_width) / 2.0;
-                } else {
-                    x2 = max_x - crop_width;
-                }
-                // Clamp within its half start position
-                x2 = x2.max(0.0).min(crop_width);
-            }
-
-            // Create the crops
-            let mut crop1 = CropArea::new(x1, crop1_y, crop_width, crop_height);
-            let mut crop2 = CropArea::new(x2, crop2_y, crop_width, crop_height);
-
-            // Verify that every head is fully contained in at least one crop, adjust if not
-            for head in heads {
-                let head_xmin = head.xmin();
-                let head_xmax = head.xmax();
-                let head_center = head.cx();
-                let in_crop1 = head_xmin >= crop1.x && head_xmax <= crop1.x + crop1.width;
-                let in_crop2 = head_xmin >= crop2.x && head_xmax <= crop2.x + crop2.width;
-                if !in_crop1 && !in_crop2 {
-                    let dist_to_crop1 = (head_center - (crop1.x + crop1.width / 2.0)).abs();
-                    let dist_to_crop2 = (head_center - (crop2.x + crop2.width / 2.0)).abs();
-                    if dist_to_crop1 <= dist_to_crop2 {
-                        let new_x1 = head_xmin;
-                        x1 = new_x1.max(0.0).min(crop_width);
-                        crop1 = CropArea::new(x1, crop1_y, crop_width, crop_height);
-                    } else {
-                        let new_x2 = head_xmax - crop_width;
-                        x2 = new_x2.max(0.0).min(crop_width);
-                        crop2 = CropArea::new(x2, crop2_y, crop_width, crop_height);
-                    }
-                }
-            }
-            return CropResult::Stacked(crop1, crop2);
-        }
-    } else {
-        return calculate_crop_from_largest_head(frame_width, frame_height, heads);
-    }
-}
-
 const DOMINANT_AREA_RATIO: f32 = 1.5;
 
 /// Calculates crop area for four or more heads
@@ -587,12 +360,41 @@ pub fn calculate_crop_from_largest_head(
     ))
 }
 
+#[cfg(test)]
+fn calculate_three_heads_crop(
+    use_stack_crop: bool,
+    frame_width: f32,
+    frame_height: f32,
+    heads: &[&Hbb],
+) -> CropResult {
+    ThreeHeads::default().calculate(use_stack_crop, frame_width, frame_height, heads)
+}
+
+#[cfg(test)]
 pub fn calculate_crop(
     use_stack_crop: bool,
     is_graphic: bool,
     frame_width: f32,
     frame_height: f32,
     heads: &[&Hbb],
+) -> Result<CropResult> {
+    calculate_crop_for_shot(
+        use_stack_crop,
+        is_graphic,
+        frame_width,
+        frame_height,
+        heads,
+        &mut ThreeHeads::default(),
+    )
+}
+
+pub(crate) fn calculate_crop_for_shot(
+    use_stack_crop: bool,
+    is_graphic: bool,
+    frame_width: f32,
+    frame_height: f32,
+    heads: &[&Hbb],
+    three_heads: &mut ThreeHeads,
 ) -> Result<CropResult> {
     let candidate = match heads.len() {
         0 => calculate_no_heads_crop(frame_width, frame_height, is_graphic),
@@ -608,7 +410,7 @@ pub fn calculate_crop(
             heads[0],
             heads[1],
         ),
-        3 => calculate_three_heads_crop(
+        3 => three_heads.calculate(
             use_stack_crop,
             frame_width,
             frame_height,
@@ -1900,50 +1702,6 @@ mod tests {
                 assert!(head3_in_crop2, "Second crop should contain head3");
             }
             _ => panic!("Expected stacked crops for special three heads case"),
-        }
-    }
-
-    #[test]
-    fn test_calculate_three_heads_crop_fallback() {
-        let frame_width = 1920.0;
-        let frame_height = 1080.0;
-
-        // Create three heads that are NOT similar in size (should trigger fallback)
-        let head1 = Hbb::from_cxcywh(400.0, frame_height / 2.0, 100.0, 100.0);
-        let head2 = Hbb::from_cxcywh(960.0, frame_height / 2.0, 200.0, 200.0); // Much larger
-        let head3 = Hbb::from_cxcywh(1520.0, frame_height / 2.0, 100.0, 100.0);
-        let heads = vec![&head1, &head2, &head3];
-
-        let crop = calculate_three_heads_crop(true, frame_width, frame_height, &heads);
-
-        // Should fall back to the general stacked logic when special case doesn't apply
-        match crop {
-            CropResult::Stacked(crop1, crop2) => {
-                let expected_width = frame_width * 0.5;
-                let expected_height = expected_width * (8.0 / 9.0);
-
-                // Both crops maintain the 8:9 aspect ratio from half-stack dims
-                assert!((crop1.width - expected_width).abs() < 1.0);
-                assert!((crop2.width - expected_width).abs() < 1.0);
-                assert!((crop1.height - expected_height).abs() < 1.0);
-                assert!((crop2.height - expected_height).abs() < 1.0);
-
-                // Ensure crops remain within frame bounds
-                assert!(crop1.x >= 0.0 && crop1.x + crop1.width <= frame_width);
-                assert!(crop2.x >= 0.0 && crop2.x + crop2.width <= frame_width);
-                assert!(crop1.y >= 0.0 && crop1.y + crop1.height <= frame_height);
-                assert!(crop2.y >= 0.0 && crop2.y + crop2.height <= frame_height);
-
-                // Validate head coverage: left head in first crop, others covered by second
-                let head1_in_crop1 = head1.xmin() >= crop1.x && head1.xmax() <= crop1.x + crop1.width;
-                assert!(head1_in_crop1, "First crop should contain left head");
-
-                let head2_in_crop2 = head2.xmin() >= crop2.x && head2.xmax() <= crop2.x + crop2.width;
-                let head3_in_crop2 = head3.xmin() >= crop2.x && head3.xmax() <= crop2.x + crop2.width;
-                assert!(head2_in_crop2, "Second crop should contain middle head");
-                assert!(head3_in_crop2, "Second crop should contain right head");
-            }
-            _ => panic!("Expected stacked crop for fallback case"),
         }
     }
 

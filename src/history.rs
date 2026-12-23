@@ -88,6 +88,7 @@ impl Observation {
 
 #[derive(Default)]
 pub(crate) struct ShotTarget {
+    three_heads: crop::ThreeHeads,
     frame: usize,
     anchor: Option<CropResult>,
     track: Vec<Observation>,
@@ -118,7 +119,14 @@ impl ShotTarget {
         let calculated = if args.prioritize_text && is_graphic {
             crop::calculate_no_heads_crop(width, height, true)
         } else {
-            crop::calculate_crop(args.use_stack_crop, is_graphic, width, height, objects)?
+            crop::calculate_crop_for_shot(
+                args.use_stack_crop,
+                is_graphic,
+                width,
+                height,
+                objects,
+                &mut self.three_heads,
+            )?
         };
         let graphic = matches!(calculated, CropResult::Resize(_));
         let horizon = (frame_rate * 0.25).ceil() as usize;
