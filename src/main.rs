@@ -24,6 +24,7 @@ mod inference;
 mod metrics;
 mod simple_smoothing_video_processor;
 mod still_faces;
+mod subtitles;
 mod transcript;
 mod video_processor;
 mod video_processor_utils;

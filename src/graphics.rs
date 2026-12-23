@@ -25,7 +25,7 @@ impl Graphics {
     }
 
     pub(crate) fn probability(&mut self, image: &Image) -> Result<f32> {
-        let output = self.0.encode_images(std::slice::from_ref(image))?;
+        let output = crate::inference::run(|| self.0.encode_images(std::slice::from_ref(image)))?;
         graphic_probability(output.embedding.0.iter().copied().collect())
     }
 }

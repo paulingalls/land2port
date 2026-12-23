@@ -4,8 +4,12 @@ import json
 import os
 import platform
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+from subtitle_smoke import check_subtitles
 
 def check_text_layout(directory, binary):
     def fixture(name, pattern, labels):
@@ -75,13 +79,16 @@ def check_text_layout(directory, binary):
 
 
 def check_memory(root, label, frame_counts, *, keep_text=False):
+    # One frame per second makes the subtitle scan read every frame. Its smaller
+    # input leaks less per call than the full-frame models, so it needs a lower limit.
+    rate, limit = (1, 60_000_000) if keep_text else (10, 300_000_000)
     peaks = []
     for frames in frame_counts:
         source = root / f"{label}-{frames}.mp4"
         output = root / f"{label}-{frames}-portrait.mp4"
         subprocess.run([
             "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-            "testsrc2=size=320x180:rate=10", "-frames:v", str(frames),
+            f"testsrc2=size=320x180:rate={rate}", "-frames:v", str(frames),
             "-c:v", "libx264", str(source),
         ], check=True)
         command = [
@@ -105,8 +112,8 @@ def check_memory(root, label, frame_counts, *, keep_text=False):
                 raise SystemExit(f"{label}: expected {frames} OCR calls, got {ocr_calls}")
     growth = peaks[1] - peaks[0]
     print(f"{label} {frame_counts}: peak RSS {peaks} bytes, growth {growth} bytes")
-    if growth >= 300_000_000:
-        raise SystemExit(f"{label}: peak RSS growth must be below 300,000,000 bytes")
+    if growth >= limit:
+        raise SystemExit(f"{label}: peak RSS growth must be below {limit:,} bytes")
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -204,11 +211,12 @@ with tempfile.TemporaryDirectory() as directory:
         raise SystemExit(f"Corrupt packet recovery expected {expected}, got {actual}")
     print("Verified nine playable frames and the gap left by a corrupt packet")
 
+    check_subtitles(root, Path("target/release/land2port").resolve(), timeline, smoothers)
     check_text_layout(root, Path("target/release/land2port").resolve())
 
     if platform.machine().lower() in ("arm64", "aarch64"):
-        check_memory(root, "keep-text", (20, 80), keep_text=True)
-        # Detector-only growth needs a wider frame range to exceed the limit.
+        # Shorter ranges leave scan and detector growth too close to their limits.
+        check_memory(root, "keep-text", (20, 160), keep_text=True)
         check_memory(root, "detector", (20, 160))
     else:
         print("Skipping Arm inference memory checks on this architecture")
