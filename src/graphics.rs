@@ -1,5 +1,6 @@
 use crate::cli::Args;
 use crate::config;
+use crate::followed_faces::started_from_behind;
 use crate::still_faces::{DetectedFrame, MAX_OPENING_BYTES};
 use anyhow::{Context, Result, ensure};
 use std::collections::VecDeque;
@@ -18,7 +19,7 @@ pub(crate) fn has_subject(frame: &DetectedFrame, args: &Args) -> bool {
     frame
         .crop_objects(args)
         .into_iter()
-        .any(|object| args.object != "face" || object.name() != Some("head"))
+        .any(|object| !started_from_behind(object, args))
 }
 
 pub(crate) struct Graphics(Runtime<DINO>);

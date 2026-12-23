@@ -14,6 +14,11 @@ pub(crate) fn continuation_limit(args: &Args) -> Option<f32> {
     (args.object == "face" && !args.no_follow).then_some((args.object_prob_threshold * 2.) / 3.)
 }
 
+pub(crate) fn started_from_behind(object: &Hbb, args: &Args) -> bool {
+    // Head and body support preserve the name of the observation that started the track.
+    args.object == "face" && object.name() == Some("head")
+}
+
 struct Track {
     last: Hbb,
     pts: i64,
