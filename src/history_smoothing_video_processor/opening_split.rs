@@ -11,6 +11,8 @@ impl HistorySmoothingVideoProcessor {
         let width = first.image.width() as f32;
         let horizon = (args.min_split_duration * timing.frame_rate).ceil() as usize;
         let frames = self.history.iter().chain(self.waiting.iter().map(|(frame, _)| frame));
+        // A small run still going where the scan stops may be a dip the split would survive.
+        let mut undecided = self.history.len() + self.waiting.len() >= horizon;
         let mut previous = None;
         let mut run = 0;
         for frame in frames.take(horizon).skip(1) {
@@ -20,6 +22,7 @@ impl HistorySmoothingVideoProcessor {
                 });
                 run = if similar { run + 1 } else { 1 };
                 if run > timing.window {
+                    undecided = false;
                     break;
                 }
                 previous = Some(&frame.crop);
@@ -27,10 +30,11 @@ impl HistorySmoothingVideoProcessor {
                 // Layout selection holds a split that returns within the window.
                 run = 0;
             } else {
+                undecided = false;
                 break;
             }
         }
-        if run < (timing.window / 4).max(2) {
+        if undecided || run < (timing.window / 4).max(2) {
             return None;
         }
         let heads = [&first.objects[0], &first.objects[1]];

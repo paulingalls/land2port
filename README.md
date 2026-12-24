@@ -228,7 +228,9 @@ crossings shorter than a quarter of the smoothing window. Simple smoothing
 and `--smooth-duration 0` choose the layout per frame.
 If the second face becomes small for long enough to confirm a single layout
 within `--min-split-duration`, history smoothing opens the shot on the larger
-face. The split stays if that face grows back within the smoothing window. A split can still open when the second person leaves or their face is lost.
+face. The split stays if that face grows back within the smoothing window, or
+shrinks too late in the minimum to tell. A split can still open when the second
+person leaves or their face is lost.
 During a refused split, the single crop pans with the continuing subject while
 their face overlaps the crop. It stays put if the shot returns to that crop
 within a second and the subject's face centre stays inside. A second person can leave the picture during that

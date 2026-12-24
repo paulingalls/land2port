@@ -49,6 +49,9 @@ fn an_opening_split_is_skipped_only_for_a_second_face_that_becomes_small_in_time
     let mut past_minimum = frames.clone();
     past_minimum[14..].fill(pair(250., 19.));
 
+    let mut dips_at_minimum = vec![pair(250., 23.); 44];
+    dips_at_minimum[10..13].fill(pair(250., 19.));
+
     for (label, frames, window, minimum, opening_split) in [
         ("small second", &frames, WINDOW, "3", false),
         ("small second after a cut", &repeated, WINDOW, "3", false),
@@ -61,6 +64,7 @@ fn an_opening_split_is_skipped_only_for_a_second_face_that_becomes_small_in_time
         ("a graphic follows", &graphic, WINDOW, "3", true),
         ("second person leaves, then returns small", &returns_small, WINDOW, "3", true),
         ("faces come close", &close, WINDOW, "3", true),
+        ("a dip outlasts the minimum", &dips_at_minimum, WINDOW, "0.5", true),
         ("zero minimum", &frames, WINDOW, "0", true),
         (
             "crossing past minimum but inside smoothing window",
