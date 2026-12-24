@@ -159,3 +159,23 @@ fn an_invisible_continuing_face_does_not_advance_an_active_pan() {
         assert!(pictures[27].0 > held + 2., "ordinary pan resumes");
     }
 }
+
+#[test]
+fn a_crop_the_shot_returns_to_within_a_second_leaves_only_for_a_face_it_would_lose() {
+    // Two people fit one crop, spread too far for it, then fit it again. The crop is
+    // 135 wide, so a spread of 72 takes both face centres out of it.
+    for (length, spread, leaves) in [(RATE - 1, 56., false), (RATE, 56., true), (RATE - 1, 72., true)] {
+        let frames: Vec<_> = (0..16 + length + 12)
+            .map(|i| {
+                let spread = if (16..16 + length).contains(&i) { spread } else { 50. };
+                marked(160. - spread, Some(160. + spread))
+            })
+            .collect();
+        let pictures = render(
+            HistorySmoothingVideoProcessor::new(), WINDOW, &["--use-stack-crop"], &frames, camera,
+        ).0;
+        let moved = pictures[16..16 + length].iter().any(|(x, ..)| (x - pictures[15].0).abs() > 5.);
+        assert!(pictures.iter().all(|&(_, split, _)| !split), "{length} frames, spread {spread}");
+        assert_eq!(moved, leaves, "{length} frames, spread {spread}");
+    }
+}

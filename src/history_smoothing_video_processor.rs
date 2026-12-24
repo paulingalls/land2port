@@ -108,9 +108,19 @@ impl HistorySmoothingVideoProcessor {
         {
             let queued = frames.iter().chain(self.waiting.iter().map(|(frame, _)| frame));
             let reference = self.last_emitted_target.as_ref().unwrap_or(area);
-            let picks = refused_split::continuation(queued, reference);
+            let (picks, next) = refused_split::continuation(queued, reference);
+            let width = frame.image.width() as f32;
+            // Leaving a crop the shot is about to return to reads as a lurch, unless
+            // staying would lose the person.
+            let returns = self.pan.is_none()
+                && (picks.len() as f64) < timing.frame_rate * MINIMUM_EXCURSION_SECONDS
+                && next.is_some_and(|next| next.is_within_percentage(area, width, threshold))
+                && picks.iter().flatten().all(|(_, face)| {
+                    (area.x..=area.x + area.width).contains(&face.cx())
+                });
             if let Some((target, face)) = picks.first().and_then(Option::as_ref)
                 && refused_split::shows_face(area, face)
+                && !returns
             {
                 self.last_emitted_target = Some(target.clone());
                 if self.pan.is_none() {
@@ -258,6 +268,7 @@ impl HistorySmoothingVideoProcessor {
 }
 
 const DEPARTURE_PAN_SECONDS: f64 = 1.0;
+const MINIMUM_EXCURSION_SECONDS: f64 = 1.0;
 
 fn select_layout(
     frames: &CropHistory,

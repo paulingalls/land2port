@@ -223,7 +223,8 @@ tolerance for a quarter of the smoothing window (at least two frames) before
 the minimum is up.
 Lasting changes arrive on their usual frame. This check adds no buffering.
 During a refused split, the single crop pans with the continuing subject while
-their face overlaps the crop. A second person can leave the picture during that
+their face overlaps the crop. It stays put if the shot returns to that crop
+within a second and the subject's face centre stays inside. A second person can leave the picture during that
 pan. Set `--min-split-duration 0` to disable the minimum, the hold between splits
 and following through refused splits.
 

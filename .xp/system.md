@@ -45,7 +45,8 @@ are laid out as two if the second-largest has at least six times the smallest's
 area. With history smoothing, stacking and face following, `--min-split-duration` (default 3 seconds) checks mid-shot split
 admission beyond the smoothing window. It skips a change between splits when the
 first split returns within the minimum. A refused split can pan with the
-continuing subject while their face overlaps the single crop. Zero disables the
+continuing subject while their face overlaps the single crop. It holds when the
+shot returns to that crop within a second and their face centre stays inside. Zero disables the
 minimum, the hold between splits and following through refused splits.
 A longer smoothing window takes precedence. Extra look-ahead buffers RGB
 frames at about `width × height × 3` bytes each, with no cap →

@@ -9,7 +9,7 @@ pub(super) fn shows_face(camera: &CropArea, face: &Hbb) -> bool {
 pub(super) fn continuation<'a>(
     mut frames: impl Iterator<Item = &'a FrameData>,
     last_target: &CropArea,
-) -> Vec<Option<(CropArea, &'a Hbb)>> {
+) -> (Vec<Option<(CropArea, &'a Hbb)>>, Option<&'a CropArea>) {
     let mut run = Vec::new();
     let mut next_single = None;
     for frame in &mut frames {
@@ -31,13 +31,14 @@ pub(super) fn continuation<'a>(
         }
         choice
     };
-    if next_single.is_some() {
+    let picks = if next_single.is_some() {
         let mut picks: Vec<_> = run.into_iter().rev().map(&mut pick).collect();
         picks.reverse();
         picks
     } else {
         run.into_iter().map(pick).collect()
-    }
+    };
+    (picks, next_single)
 }
 
 fn nearest_face(frame: &FrameData, reference_x: f32) -> Option<(CropArea, &Hbb)> {
