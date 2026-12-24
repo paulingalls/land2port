@@ -186,10 +186,10 @@ impl HistorySmoothingVideoProcessor {
             let selected =
                 select_layout(frames, camera, self.camera_count, timing.window, threshold);
             // `--no-follow` promises 0.5.0 output, which kept brief splits.
-            if followed_faces::enabled(args)
+            let refuse_split = followed_faces::enabled(args)
                 && matches!((camera, &selected), (CropResult::Single(_), CropResult::Stacked(..)))
-                && !self.split_lasts(timing.window)
-            {
+                && !self.split_lasts(timing.window);
+            if refuse_split || self.keep_current_split(camera, &selected, timing.window, args) {
                 camera.clone()
             } else {
                 selected
@@ -221,6 +221,35 @@ impl HistorySmoothingVideoProcessor {
 
     fn split_horizon(&self, window: usize) -> usize {
         (window + 1).max(window + self.extra_lookahead)
+    }
+
+    fn keep_current_split(
+        &self,
+        camera: &CropResult,
+        selected: &CropResult,
+        window: usize,
+        args: &Args,
+    ) -> bool {
+        if !args.use_stack_crop
+            || !followed_faces::enabled(args)
+            || args.min_split_duration == 0.
+            || !matches!((camera, selected), (CropResult::Stacked(..), CropResult::Stacked(..)))
+        {
+            return false;
+        }
+        let width = self.history[0].image.width() as f32;
+        let similar = |target| crop::is_crop_similar(camera, target, width, args.smooth_percentage);
+        if similar(selected) {
+            return false;
+        }
+
+        let required = (window / 4).max(2);
+        let frames = self.history.iter().chain(self.waiting.iter().map(|(frame, _)| frame));
+        let mut run = 0;
+        frames.take(self.split_horizon(window)).any(|frame| {
+            run = if similar(&frame.crop) { run + 1 } else { 0 };
+            run >= required
+        })
     }
 
     fn split_lasts(&self, window: usize) -> bool {

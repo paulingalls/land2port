@@ -45,6 +45,7 @@ pub struct Args {
 
     /// minimum mid-shot split duration in seconds (default 3). Applies to
     /// history smoothing with --object face, following and --use-stack-crop.
+    /// Skips a change between splits when the first split returns within the minimum.
     /// Zero restores 0.6.0 behavior. A longer --smooth-duration takes
     /// precedence. Each extra look-ahead frame uses width × height × 3
     /// bytes of RGB storage, with no memory cap.
