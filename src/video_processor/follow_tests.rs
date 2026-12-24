@@ -6,6 +6,7 @@ use usls::Hbb;
 
 mod body;
 mod refused_split;
+mod small_second;
 mod small_third;
 mod split;
 mod standout;
