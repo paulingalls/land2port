@@ -102,10 +102,11 @@ With stacked face following and history smoothing, the minimum also keeps the
 on-screen split when a dissimilar split is selected and the original returns.
 The return needs a quarter window of consecutive similar targets (at least two
 frames) within the same look-ahead. A cut ends the search for a return.
-A simulation on logged targets from 23 clips held all three brief changes and
-kept both lasting changes on their original frames. Rendered synthetic tests
-confirm that the implementation holds brief pane rearrangements and position
-jumps and preserves the timing of lasting changes.
+A simulation on logged targets from 23 clips held the brief returning changes
+and kept the two lasting changes on their original frames. In one further clip,
+the original splits never returned within the minimum, so the rule could not
+hold those changes. Rendered synthetic tests confirm that brief pane
+rearrangements and position jumps are held and lasting changes keep their timing.
 
 The finished build was then run on eight of those clips. All three brief changes
 were gone, and the six clips without one were framed the same on every frame.
@@ -114,12 +115,27 @@ from 0.7.0 by up to 87 pixels of a 1920-wide source. A portrait on the wall
 counts as a face: with it covered, 0.7.0 kept one of the three changes, and the
 new build had none with or without it.
 
-Remaining limits:
+In about 50 logged clips, only the unwanted third-face layout reached a 6:1
+ratio between the second-largest and smallest faces. Sports footage reached
+3:1 to 5.3:1, where a lower cutoff would switch layouts as the face sizes changed.
 
-- Splits that open a shot can still be brief.
-- The crop holds still while a split is refused.
-- A portrait on a wall can be detected as a face for a whole clip, at about 0.81
-  confidence. Whether that changes the layout is untested.
+An early refused-split pan crossed empty space to reach a subject outside the
+crop. The pan now requires the chosen face to overlap the crop on each frame.
+Following every such person made the camera swing out and back in under a second
+on two of 18 passages chosen before viewing. A crop the shot returns to within a
+second is now left only for someone whose face centre would leave it.
+
+On the four clips with a clear main person, frames where the held crop hid over a
+quarter of the largest face's width fell from 89 to 32; one of them stayed at 9.
+In `street-two-men` they rose from 17 to 60, because the small-third-face rule turns
+its flickering splits into one refused split. The crop then follows the speaker, and
+the largest face belongs to a second man who leaves the picture. The user accepted
+that. `docs/measurements/held-crops.tsv` has every clip. The two passages that shaped
+the return rule are marked tuned there, which leaves 16 untuned. The count means
+little where `largest_face` is `crowd`, `background` or `other` (not the person
+followed).
+
+Splits that open a shot can still be brief.
 
 ### Rejected: planning each shot as a whole
 

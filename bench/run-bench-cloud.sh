@@ -14,7 +14,8 @@ set -euo pipefail
 #
 # Options are the same as deploy/run-job.sh (--object, --scale, --device, ...).
 # --min-split-duration <s> sets the minimum mid-shot split for stacked face
-# following with history smoothing (default 3). Zero restores 0.6.0 behavior.
+# following with history smoothing (default 3). Zero disables the minimum, the hold
+# between splits and following through refused splits.
 # A longer smooth duration takes precedence. Each extra look-ahead frame uses
 # width x height x 3 bytes, with no cap.
 # Use the same input file and options for every run you intend to compare.
