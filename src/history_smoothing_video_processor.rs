@@ -219,8 +219,12 @@ impl HistorySmoothingVideoProcessor {
         selected
     }
 
+    fn split_horizon(&self, window: usize) -> usize {
+        (window + 1).max(window + self.extra_lookahead)
+    }
+
     fn split_lasts(&self, window: usize) -> bool {
-        let required = (window + 1).max(window + self.extra_lookahead);
+        let required = self.split_horizon(window);
         let frames = self.history.iter().chain(self.waiting.iter().map(|(frame, _)| frame));
         let mut gap = 0;
         // Retain the original endpoint check so a gap there cannot start a split earlier.
