@@ -89,11 +89,12 @@ fn a_refused_split_without_a_continuation_follows_forward_until_the_shot_ends() 
 
 #[test]
 fn a_brief_split_holds_the_crop_without_following_or_a_minimum() {
-    // The face travels past the smoothing tolerance, so a pan would show.
+    // The face travels past the smoothing tolerance and stays there. If it came back,
+    // the crop would hold in every mode.
     let frames: Vec<_> = (0..34)
         .map(|i| {
-            let active = (16..22).contains(&i);
-            marked(if active { 65. + 8. * (i - 16) as f32 } else { 65. }, active.then_some(288.))
+            let x = 65. + 8. * (i as f32 - 16.).clamp(0., 5.);
+            marked(x, (16..22).contains(&i).then_some(288.))
         })
         .collect();
     for flags in [
@@ -163,19 +164,35 @@ fn an_invisible_continuing_face_does_not_advance_an_active_pan() {
 #[test]
 fn a_crop_the_shot_returns_to_within_a_second_leaves_only_for_a_face_it_would_lose() {
     // Two people fit one crop, spread too far for it, then fit it again. The crop is
-    // 135 wide, so a spread of 72 takes both face centres out of it.
-    for (length, spread, leaves) in [(RATE - 1, 56., false), (RATE, 56., true), (RATE - 1, 72., true)] {
+    // 135 wide, so a spread over 67 takes both face centres out of it. In the last case
+    // that happens late, and the crop must leave before it does.
+    for (length, from, to, leaves) in [
+        (RATE - 1, 56., 56., false),
+        (RATE, 56., 56., true),
+        (RATE - 1, 72., 72., true),
+        (RATE - 1, 56., 72., true),
+    ] {
         let frames: Vec<_> = (0..16 + length + 12)
             .map(|i| {
-                let spread = if (16..16 + length).contains(&i) { spread } else { 50. };
+                let spread = if (16..16 + length).contains(&i) {
+                    from + (to - from) * (i - 16) as f32 / (length - 1) as f32
+                } else {
+                    50.
+                };
                 marked(160. - spread, Some(160. + spread))
             })
             .collect();
         let pictures = render(
             HistorySmoothingVideoProcessor::new(), WINDOW, &["--use-stack-crop"], &frames, camera,
         ).0;
-        let moved = pictures[16..16 + length].iter().any(|(x, ..)| (x - pictures[15].0).abs() > 5.);
-        assert!(pictures.iter().all(|&(_, split, _)| !split), "{length} frames, spread {spread}");
-        assert_eq!(moved, leaves, "{length} frames, spread {spread}");
+        let case = format!("{length} frames, spread {from} to {to}");
+        let distance = |i: usize| (pictures[i].0 - pictures[15].0).abs();
+        assert!(pictures.iter().all(|&(_, split, _)| !split), "{case}");
+        if leaves {
+            // A pan that stopped once under way would stay near the opening crop.
+            assert!(distance(16 + WINDOW) > 30., "{case}: moved {}", distance(16 + WINDOW));
+        } else {
+            assert!((16..16 + length).all(|i| distance(i) < 5.), "{case}");
+        }
     }
 }
