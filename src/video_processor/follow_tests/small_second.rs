@@ -9,7 +9,7 @@ pub(super) fn scene(faces: Vec<Hbb>) -> Frame {
     }
 }
 
-fn rows(picture: Picture<'_>) -> [Vec<u8>; 2] {
+pub(super) fn rows(picture: Picture<'_>) -> [Vec<u8>; 2] {
     [100, 220].map(|y| picture.row(y).to_vec())
 }
 
