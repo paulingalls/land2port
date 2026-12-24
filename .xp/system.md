@@ -124,8 +124,10 @@ before rerunning it. Stamping deploys nothing.
 - Outputs are silent unless `--captions-file` or `--add-captions` is set.
 - `runs/` receives a directory per run, tests included, under the current
   directory. Set `LAND2PORT_RUNS_DIR` to redirect it.
-- A crop change that helps one clip is checked against two-, three- and
-  four-person clips and one clip it was not tuned on.
+- A framing change is checked against two-, three- and four-person clips. Before
+  story review it is also tried on real footage it was not tuned on, including
+  shots with an audience and with passers-by. Synthetic tests and familiar clips
+  have missed faults that showed up there.
 - Changes to smoothing cover history, simple and `--smooth-duration 0`.
 - Existing files are not `rustfmt` clean. Do not mix a reformat into a change.
 - `CLAUDE.md` owns build, dependency and deployment notes; do not repeat them here.
