@@ -8,6 +8,9 @@ use crate::video_sink::VideoSink;
 use anyhow::Result;
 use std::collections::VecDeque;
 
+mod pan;
+use pan::Pan;
+
 #[derive(Default)]
 pub struct HistorySmoothingVideoProcessor {
     camera: Option<CropResult>,
@@ -24,100 +27,9 @@ pub struct HistorySmoothingVideoProcessor {
     timing: Option<SmoothingTiming>,
 }
 
-struct Pan {
-    start: f32,
-    target: CropArea,
-    intervals: usize,
-    elapsed: usize,
-}
-
-impl Pan {
-    fn new(camera: &CropArea, target: &CropArea, intervals: usize) -> Self {
-        Self {
-            start: camera.x,
-            target: target.clone(),
-            intervals,
-            elapsed: 0,
-        }
-    }
-
-    fn x_at(&self, interval: usize) -> f32 {
-        let fraction = interval.min(self.intervals) as f32 / self.intervals as f32;
-        self.start + fraction * (self.target.x - self.start)
-    }
-
-    /// Counts frames where the pan leaves out a subject that the target crop shows.
-    fn misses<'a>(&self, frames: impl Iterator<Item = (usize, &'a FrameData)>) -> usize {
-        frames
-            .filter_map(|(i, frame)| Some((i, frame, frame.counted.as_ref()?)))
-            .filter(|(i, frame, target)| {
-                let x = self.x_at(i + 1);
-                frame
-                    .centres
-                    .iter()
-                    .filter(|&centre| (target.x..=target.x + target.width).contains(centre))
-                    .any(|centre| !(x..=x + self.target.width).contains(centre))
-            })
-            .count()
-    }
-}
-
 impl HistorySmoothingVideoProcessor {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    fn start_pan(&self, camera: &CropArea, timing: SmoothingTiming, args: &Args) -> Option<Pan> {
-        let threshold = args.smooth_percentage;
-        let frames = &self.history;
-        let single_run = || {
-            frames.iter().enumerate().take_while(|(i, frame)| {
-                matches!(frame.crop, CropResult::Single(_))
-                    && frame.departure.is_none()
-                    && (*i == 0 || !frame.starts_track)
-            })
-        };
-        let candidates = || single_run().filter_map(|(i, frame)| {
-            frames[0].counted.as_ref()?;
-            Some((i + 1, frame.counted.as_ref()?))
-        });
-        let (last_interval, last) = candidates().last().or_else(|| {
-            if self.travelling {
-                self.last_emitted_target.as_ref().map(|target| (1, target))
-            } else {
-                None
-            }
-        })?;
-        if last.x == camera.x
-            || (!self.travelling
-                && last.is_within_percentage(camera, frames[0].image.width() as f32, threshold))
-        {
-            return None;
-        }
-        let minimum = (timing.frame_rate * MINIMUM_PAN_SECONDS).ceil() as usize;
-        // A nearer endpoint can follow a fast crossing that stops inside the window.
-        let endpoints: Vec<_> = candidates().collect();
-        endpoints
-            .into_iter()
-            .rev()
-            .filter(|(_, target)| (target.x - camera.x).signum() == (last.x - camera.x).signum())
-            .map(|(interval, target)| Pan::new(camera, target, interval.max(minimum)))
-            .find(|pan| pan.misses(single_run().take(pan.intervals)) == 0)
-            .or_else(|| {
-                let longest = last_interval.max(single_run().count()).max(minimum);
-                let slowest = Pan::new(camera, last, longest);
-                // A subject can return outside the crop. Use the available time to get there.
-                // `--no-follow` promises 0.5.0 output, which panned this slowly every time.
-                if !followed_faces::enabled(args) || slowest.misses(single_run().take(1)) > 0 {
-                    return Some(slowest);
-                }
-                // The subject outruns every pan. Lose it for the fewest frames, as slowly
-                // as that allows.
-                (minimum..=longest)
-                    .rev()
-                    .map(|intervals| Pan::new(camera, last, intervals))
-                    .min_by_key(|pan| pan.misses(single_run()))
-            })
     }
 
     fn next_crop(&mut self, timing: SmoothingTiming, args: &Args) -> CropResult {
@@ -162,14 +74,14 @@ impl HistorySmoothingVideoProcessor {
         };
         if let (CropResult::Single(area), CropResult::Single(_)) = (camera, &target) {
             if self.pan.is_none() && departure.is_none() {
-                self.pan = self.start_pan(area, timing, args);
+                self.pan = pan::start_pan(
+                    area, frames, self.travelling, self.last_emitted_target.as_ref(), timing, args,
+                );
             }
             if let Some(pan) = &mut self.pan {
                 self.travelling = true;
-                pan.elapsed += 1;
-                let mut area = pan.target.clone();
-                area.x = pan.x_at(pan.elapsed);
-                if pan.elapsed == pan.intervals {
+                let (area, finished) = pan.advance();
+                if finished {
                     self.pan = None;
                 }
                 return CropResult::Single(area);
@@ -331,7 +243,6 @@ impl HistorySmoothingVideoProcessor {
     }
 }
 
-const MINIMUM_PAN_SECONDS: f64 = 0.25;
 const DEPARTURE_PAN_SECONDS: f64 = 1.0;
 
 fn select_layout(
