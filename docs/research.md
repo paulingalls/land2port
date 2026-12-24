@@ -163,9 +163,11 @@ scenes, 25 judgement calls.
 
 - **Memory leak on Arm.** In 1.24.2 the KleidiAI convolutions cache entries that depend
   on the input, in the calling thread, and never free them. Five parallel conversions
-  reached 221 GB. Running each inference on a short-lived thread frees them, for about
-  3% more time with `--keep-text`. The code in 1.31 still has these thread caches, so
-  `src/inference.rs` stays. The leak itself was not re-measured on 1.31.
+  reached 221 GB. Running each inference on a short-lived thread freed them, for about
+  3% more time with `--keep-text`. 1.31 no longer keys the cache on the input, so that
+  thread was removed. Calling the models directly, a CPU run with `--keep-text` grew by
+  22 MB from 20 to 320 frames, against 2,888 MB from 20 to 160 on 1.24.2. The memory
+  check in `.githooks/smoke.py` fails if the leak returns.
 - **Newer is not faster on CoreML.** Face v11 small took 8.3, 8.5 and 9.1 ms on 1.24,
   1.28 and 1.31.
 - **`ort` 2.0.0-rc.15 has three traps**, all handled in our `usls` fork:

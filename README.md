@@ -25,7 +25,7 @@ Land2Port detects subjects such as faces or heads in landscape video and crops t
 
 ### Prerequisites
 
-- **Rust** (latest stable version, edition 2024)
+- **Rust** (1.92 or newer, edition 2024)
 - **ffmpeg** (for video processing)
 - **OpenAI API Key** (for transcription)
 
@@ -404,7 +404,7 @@ This project uses the following key dependencies:
 ### Common Issues
 
 1. **ffmpeg not found**: Install ffmpeg and ensure it's in your PATH
-2. **CUDA errors**: Ensure CUDA drivers and toolkit are properly installed
+2. **CUDA errors**: On Linux, install the CUDA 13 toolkit and a compatible NVIDIA driver
 3. **Memory issues**: Try using a smaller model scale (`--scale n` or `--scale s`)
 4. **Transcription fails**: Check your OpenAI API key and internet connection
 5. **Cut detection issues**: Adjust similarity thresholds based on your video content

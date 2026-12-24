@@ -8,9 +8,9 @@ anyhow = { version = "1" }
 tempfile = "3"
 ttf-parser = "0.25.1"
 argh = "0.1.13"
-# Upstream usls, pinned. Device features (coreml/cuda/tensorrt) are added
+# Our usls fork, pinned. Device features (coreml/cuda/tensorrt) are added
 # per-platform below so macOS doesn't pull the CUDA/TensorRT ORT providers.
-usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d38435518144172de65c5268f0965c84fa", features = ["video", "viewer"] }
+usls = { git = "https://github.com/paulingalls/usls", rev = "fe7d79d6a110da03f519131a55760b8bc72bb305", features = ["video", "viewer"] }
 image = "0.25"
 image-compare = "0.4.2"
 # SIMD-accelerated resize (AVX2 on x86, NEON on Apple Silicon) for the crop
@@ -26,7 +26,7 @@ slsl = { version = "0.0.5", features = ["rayon"] }
 video-rs = { version = "0.13.0", features = ["ndarray"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d38435518144172de65c5268f0965c84fa", features = ["coreml"] }
+usls = { git = "https://github.com/paulingalls/usls", rev = "fe7d79d6a110da03f519131a55760b8bc72bb305", features = ["coreml"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-usls = { git = "https://github.com/paulingalls/usls", rev = "f27c85d38435518144172de65c5268f0965c84fa", features = ["cuda", "tensorrt"] }
+usls = { git = "https://github.com/paulingalls/usls", rev = "fe7d79d6a110da03f519131a55760b8bc72bb305", features = ["cuda", "tensorrt"] }
