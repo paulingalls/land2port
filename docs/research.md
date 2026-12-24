@@ -128,6 +128,15 @@ can leave a distant second person out of the picture. History smoothing keeps an
 existing split through ratio crossings shorter than a quarter of its window.
 Simple smoothing and `--smooth-duration 0` choose the layout per frame.
 
+On 16 passages chosen before viewing, the two-face rule met a face small enough in
+eight. In sampled frames most of those looked the same or better. Two were mixed. In
+`museum-visitor` the crop stays with the larger face as it leaves and shows an empty
+wall for about a second. In `concert-c` a drummer seen from behind loses his pane.
+In `interview-b` a three-second split at the end of the excerpt was refused, because
+it began three frames later and no longer met the minimum; in the longer excerpt it
+is kept. The podcast was unchanged on all 2,990 frames.
+`docs/measurements/small-second-face.tsv` has every clip, before (2f2dff2) and after.
+
 An early refused-split pan crossed empty space to reach a subject outside the
 crop. The pan now requires the chosen face to overlap the crop on each frame.
 Following every such person made the camera swing out and back in under a second
