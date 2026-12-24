@@ -9,6 +9,7 @@ use anyhow::Result;
 use std::collections::VecDeque;
 
 mod pan;
+mod refused_split;
 use pan::Pan;
 
 #[derive(Default)]
@@ -75,19 +76,10 @@ impl HistorySmoothingVideoProcessor {
         if let (CropResult::Single(area), CropResult::Single(_)) = (camera, &target) {
             if self.pan.is_none() && departure.is_none() {
                 self.pan = pan::start_pan(
-                    area, frames, self.travelling, self.last_emitted_target.as_ref(), timing, args,
+                    area, frames, self.travelling, self.last_emitted_target.as_ref(), timing, args, &[],
                 );
             }
-            if let Some(pan) = &mut self.pan {
-                self.travelling = true;
-                let (area, finished) = pan.advance();
-                if finished {
-                    self.pan = None;
-                }
-                return CropResult::Single(area);
-            }
-            self.travelling = false;
-            return camera.clone();
+            return pan::step(&mut self.pan, &mut self.travelling, area);
         }
 
         let confirmed_graphic_transition = crate::graphics::enabled(args)
@@ -107,6 +99,28 @@ impl HistorySmoothingVideoProcessor {
                 selected
             }
         };
+        if let (CropResult::Single(area), CropResult::Single(_), CropResult::Stacked(..)) =
+            (camera, &selected, &frame.crop)
+            && departure.is_none()
+            && args.min_split_duration > 0.
+            && args.use_stack_crop
+            && followed_faces::enabled(args)
+        {
+            let queued = frames.iter().chain(self.waiting.iter().map(|(frame, _)| frame));
+            let reference = self.last_emitted_target.as_ref().unwrap_or(area);
+            let picks = refused_split::continuation(queued, reference);
+            if let Some((target, face)) = picks.first().and_then(Option::as_ref)
+                && refused_split::shows_face(area, face)
+            {
+                self.last_emitted_target = Some(target.clone());
+                if self.pan.is_none() {
+                    self.pan = pan::start_pan(
+                        area, frames, self.travelling, Some(target), timing, args, &picks,
+                    );
+                }
+                return pan::step(&mut self.pan, &mut self.travelling, area);
+            }
+        }
         if crop::crop_types_different(camera, &selected) {
             self.pan = None;
             self.travelling = false;
@@ -212,7 +226,7 @@ impl HistorySmoothingVideoProcessor {
                 queued.counted = Some(area.clone());
                 queued.starts_track = std::mem::take(&mut starts_track);
                 queued.crop = CropResult::Single(area.clone());
-                queued.object_count = queued.centres.len();
+                queued.object_count = queued.objects.len();
             }
         }
         if self.history.len() > timing.window {
@@ -224,10 +238,10 @@ impl HistorySmoothingVideoProcessor {
     fn emit(&mut self, args: &Args, viewer: &mut VideoSink, timing: SmoothingTiming) -> Result<()> {
         let crop = self.next_crop(timing, args);
         let frame = self.history.pop_front().unwrap();
-        video_processor_utils::debug_println(format_args!(
-            "emitted_crop: {:?}, target: {:?}, centres: {:?}",
-            crop, frame.crop, frame.centres
-        ));
+        if video_processor_utils::is_debug_enabled() {
+            let centres: Vec<_> = frame.objects.iter().map(usls::Hbb::cx).collect();
+            println!("emitted_crop: {:?}, target: {:?}, centres: {:?}", crop, frame.crop, centres);
+        }
         video_processor_utils::process_and_display_crop(
             &frame.image,
             &crop,
@@ -325,7 +339,7 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             crop: latest.crop.clone(),
             image: img.clone(),
             object_count: if latest.detected { objects.len() } else { 0 },
-            centres: objects.iter().map(|object| object.cx()).collect(),
+            objects: objects.iter().map(|&object| object.clone()).collect(),
             counted: None,
             starts_track: false,
             departure: latest.departure.clone(),

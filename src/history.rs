@@ -8,7 +8,7 @@ pub struct FrameData {
     pub crop: CropResult,
     pub image: Image,
     pub object_count: usize,
-    pub centres: Vec<f32>,
+    pub objects: Vec<Hbb>,
     pub counted: Option<CropArea>,
     pub starts_track: bool,
     pub departure: Option<Departure>,
