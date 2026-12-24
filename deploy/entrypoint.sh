@@ -3,11 +3,12 @@ set -e
 
 # Symlink only the TensorRT engine cache to GCS FUSE for persistence
 # across job executions. Other caches (model downloads) stay on local
-# disk to avoid cross-device rename errors.
+# disk to avoid cross-device rename errors. The directory names the TensorRT
+# version because engines built by another version do not load.
 if [ -d /data ]; then
     mkdir -p /root/.cache/usls/caches
-    mkdir -p /data/cache/tensorrt
-    ln -sf /data/cache/tensorrt /root/.cache/usls/caches/tensorrt
+    mkdir -p /data/cache/tensorrt-10.13
+    ln -sf /data/cache/tensorrt-10.13 /root/.cache/usls/caches/tensorrt
 fi
 
 # Run the converter as a child (not `exec`) so that:

@@ -1,12 +1,15 @@
 # Stage 0: TensorRT libraries source
-FROM --platform=linux/amd64 nvcr.io/nvidia/tensorrt:24.12-py3 AS tensorrt
+# The prebuilt ONNX Runtime needs TensorRT 10 (libnvinfer.so.10) and CUDA 13.
+# 25.10 is TensorRT 10.13 on CUDA 13.0, the newest CUDA that Cloud Run's 580
+# driver runs without forward-compatibility packages.
+FROM --platform=linux/amd64 nvcr.io/nvidia/tensorrt:25.10-py3 AS tensorrt
 
 # Stage 1: Builder
 # Ubuntu 24.04 base (glibc 2.39): the prebuilt ONNX Runtime pulled by
-# ort 2.0.0-rc.12 references glibc >=2.38 symbols (__isoc23_strtoll etc.), so
-# the old ubuntu22.04 (glibc 2.35) base failed to link. CUDA 12.6 matches the
-# TensorRT 24.12 libs copied below.
-FROM --platform=linux/amd64 nvidia/cuda:12.6.3-cudnn-devel-ubuntu24.04 AS builder
+# ort 2.0.0-rc.15 references glibc >=2.38 symbols (__isoc23_strtoll etc.), so
+# the old ubuntu22.04 (glibc 2.35) base failed to link. CUDA 13.0 matches the
+# TensorRT 25.10 libs copied below.
+FROM --platform=linux/amd64 nvidia/cuda:13.0.2-cudnn-devel-ubuntu24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -47,14 +50,14 @@ RUN cargo build --release
 # Stage 2: Runtime
 # Must match the builder's glibc (>=2.38) or the binary won't run; ubuntu24.04
 # = glibc 2.39. The -cudnn- tag already includes cuDNN 9.
-FROM --platform=linux/amd64 nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+FROM --platform=linux/amd64 nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 # Install ffmpeg and cuDNN 9
 RUN apt-get update && apt-get install -y \
     ffmpeg \
-    libcudnn9-cuda-12 \
+    libcudnn9-cuda-13 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -71,7 +74,7 @@ COPY --from=builder /root/.cache/ort.pyke.io/dfbin/x86_64-unknown-linux-gnu/*/on
 COPY --from=tensorrt /usr/lib/x86_64-linux-gnu/libnvinfer.so.10 /usr/lib/
 COPY --from=tensorrt /usr/lib/x86_64-linux-gnu/libnvinfer_plugin.so.10 /usr/lib/
 COPY --from=tensorrt /usr/lib/x86_64-linux-gnu/libnvonnxparser.so.10 /usr/lib/
-COPY --from=tensorrt /usr/lib/x86_64-linux-gnu/libnvinfer_builder_resource.so.10.7.0 /usr/lib/
+COPY --from=tensorrt /usr/lib/x86_64-linux-gnu/libnvinfer_builder_resource*.so.10.* /usr/lib/
 
 ENV LD_LIBRARY_PATH="/usr/lib:${LD_LIBRARY_PATH}"
 # Fixed temp dir for runs (avoids cwd-dependent paths in Cloud Run)

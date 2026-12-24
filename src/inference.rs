@@ -1,6 +1,6 @@
 #[cfg(target_arch = "aarch64")]
 pub(crate) fn run<T: Send>(call: impl FnOnce() -> T + Send) -> T {
-    // ONNX Runtime 1.24.2 Arm KleidiAI convolutions retain input-dependent
+    // ONNX Runtime 1.31 Arm KleidiAI convolutions retain input-dependent
     // entries in caller-thread TLS maps. Ending the thread releases them.
     // Remove this when the bundled runtime fixes the cache lifetime or a
     // verified disable option replaces it. CUDA reuses caller-thread state,

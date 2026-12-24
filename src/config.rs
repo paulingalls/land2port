@@ -53,9 +53,9 @@ pub fn build_config(args: &Args) -> Result<Config> {
     // letterbox usls feeds so the graph is static and CoreML can take it.
     //
     // CoreML model format 1 = NeuralNetwork. With the default MLProgram format
-    // ORT (1.24) mis-partitions this graph's Shape->Gather attention subgraph
-    // and fails at run time with "Feature ..._attn_Gather_2_output_0 is
-    // required but not specified"; NeuralNetwork runs it fine (~18 ms/frame).
+    // ORT 1.24 mis-partitioned this graph's Shape->Gather attention subgraph
+    // and failed at run time with "Feature ..._attn_Gather_2_output_0 is
+    // required but not specified". MLProgram remains unverified on ORT 1.31.
     if args.object == "face" {
         config = config
             .with_model_dimension_overrides(&[("batch", 1), ("height", 640), ("width", 640)])
