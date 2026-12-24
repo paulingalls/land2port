@@ -230,8 +230,7 @@ impl HistorySmoothingVideoProcessor {
         window: usize,
         args: &Args,
     ) -> bool {
-        if !args.use_stack_crop
-            || !followed_faces::enabled(args)
+        if !followed_faces::enabled(args)
             || args.min_split_duration == 0.
             || !matches!((camera, selected), (CropResult::Stacked(..), CropResult::Stacked(..)))
         {

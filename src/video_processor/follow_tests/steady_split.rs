@@ -58,13 +58,6 @@ fn changed_frames(window: usize, flags: &[&str], frames: &[Frame]) -> Vec<usize>
 }
 
 #[test]
-fn briefly_rearranged_panes_keep_showing_the_original_people() {
-    let frames = frames(REARRANGED, 100, END - 100);
-    let changed = changed_frames(WINDOW, &[], &frames);
-    assert_eq!(changed.first(), None);
-}
-
-#[test]
 fn a_brief_vertical_jump_holds_the_lower_pane_until_a_similar_crop_returns() {
     let frames = frames(LOWERED, 100, END - 100);
     let rows = render(
@@ -128,10 +121,29 @@ fn a_cut_ends_the_search_for_a_return() {
 }
 
 #[test]
+fn separate_similar_frames_do_not_add_up_to_a_return() {
+    let mut frames = frames(REARRANGED, 100, 1);
+    frames[110] = frames[100].clone();
+    assert_eq!(changed_frames(WINDOW, &[], &frames).first(), Some(&CHANGE));
+}
+
+#[test]
+fn a_brief_single_crop_still_replaces_the_split() {
+    let frames = frames(&ORIGINAL[..1], 100, END - 100);
+    assert_eq!(changed_frames(WINDOW, &[], &frames).first(), Some(&CHANGE));
+}
+
+#[test]
 fn zero_duration_and_no_follow_keep_brief_split_changes() {
-    let frames = frames(REARRANGED, 100, END - 100);
+    // The smoothing window alone already sees this return, without extra look-ahead.
+    let back = CHANGE + 6;
+    let mut frames = frames(REARRANGED, back, END - back);
+    for frame in &mut frames[CHANGE + 3..back] {
+        frame.faces[2] = face(290., 130., 34., 0.95);
+    }
+    assert_eq!(changed_frames(WINDOW, &[], &frames).first(), None);
     for flags in [&["--min-split-duration", "0"][..], &["--no-follow"][..]] {
         let changed = changed_frames(WINDOW, flags, &frames);
-        assert_eq!(changed, (CHANGE..100).collect::<Vec<_>>(), "{flags:?}");
+        assert_eq!(changed, (CHANGE..back).collect::<Vec<_>>(), "{flags:?}");
     }
 }
