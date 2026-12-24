@@ -20,7 +20,6 @@ openai-api-rs = "6.0.6"
 tokio = { version = "1", features = ["full"] }
 chrono = "0.4.41"
 ndarray = "0.16.1"
-slsl = { version = "0.0.5", features = ["rayon"] }
 # Used directly to encode the cropped output video to a deterministic path
 # (the new usls Viewer auto-generates output paths and offers no save-path API).
 video-rs = { version = "0.13.0", features = ["ndarray"] }
