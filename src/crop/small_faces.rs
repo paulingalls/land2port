@@ -2,7 +2,7 @@ use usls::Hbb;
 
 const SMALL_THIRD_AREA_RATIO: f32 = 6.;
 
-pub(crate) fn without_small_third<'a>(objects: &[&'a Hbb]) -> Option<[&'a Hbb; 2]> {
+pub(crate) fn layout_faces<'a>(objects: &[&'a Hbb]) -> Option<[&'a Hbb; 2]> {
     let &[a, b, c] = objects else {
         return None;
     };

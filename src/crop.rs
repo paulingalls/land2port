@@ -1,10 +1,10 @@
 use anyhow::Result;
 use usls::Hbb;
 
-mod small_third;
+mod small_faces;
 mod stacked_panes;
 
-pub(crate) use small_third::without_small_third;
+pub(crate) use small_faces::layout_faces;
 mod three_heads;
 pub(crate) use three_heads::ThreeHeads;
 
