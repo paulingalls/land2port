@@ -402,7 +402,6 @@ This project uses the following key dependencies:
 - **tokio**: Async runtime for transcription processing
 - **argh**: Command-line argument parsing
 - **chrono**: Date and time handling for output directories
-- **slsl**: Parallel processing utilities
 
 ## Troubleshooting
 
