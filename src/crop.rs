@@ -1,7 +1,10 @@
 use anyhow::Result;
 use usls::Hbb;
 
+mod small_third;
 mod stacked_panes;
+
+pub(crate) use small_third::without_small_third;
 mod three_heads;
 pub(crate) use three_heads::ThreeHeads;
 
@@ -457,21 +460,6 @@ pub fn calculate_bounding_box(heads: &[&Hbb]) -> CropArea {
     CropArea::new(min_x, min_y, max_x - min_x, max_y - min_y)
 }
 
-/// Determines if two head counts would result in different crop classes
-///
-/// Crop classes are defined as:
-/// - 0 heads
-/// - 1 head  
-/// - 2 heads
-/// - 3 to 5 heads
-/// - More than 5 heads
-///
-/// # Arguments
-/// * `head_count1` - First head count
-/// * `head_count2` - Second head count
-///
-/// # Returns
-/// `true` if the head counts would result in different crop classes, `false` otherwise
 pub fn is_crop_class_same(head_count1: usize, head_count2: usize) -> bool {
     // Helper function to get crop class for a given head count
     fn get_crop_class(head_count: usize) -> u8 {

@@ -69,9 +69,15 @@ fn render_frame(
     viewer: &mut VideoSink,
     timing: SmoothingTiming,
 ) -> Result<()> {
+    let pair = if args.use_stack_crop && crate::followed_faces::enabled(args) {
+        crop::without_small_third(objects)
+    } else {
+        None
+    };
+    let layout_objects = pair.as_ref().map_or(objects, |pair| pair.as_slice());
     let history_window = if processor.uses_history() { timing.window } else { 0 };
     let latest = target.resolve(
-        objects, is_graphic, is_cut, img, args, timing.frame_rate, history_window,
+        layout_objects, is_graphic, is_cut, img, args, timing.frame_rate, history_window,
     )?;
     processor.print_debug_info(objects, &latest.crop, is_graphic);
 
@@ -79,7 +85,7 @@ fn render_frame(
         processor.process_frame_with_smoothing(
             img,
             &latest,
-            objects,
+            layout_objects,
             is_cut,
             args,
             viewer,
