@@ -88,6 +88,43 @@ fn mid_shot_split_needs_the_full_minimum_and_tolerates_only_short_gaps() {
 }
 
 #[test]
+fn a_missed_detection_near_the_end_of_the_window_keeps_the_zero_setting_start() {
+    // The window from frame 16 ends on frame 24, so only that gap delays the start.
+    for (gap, start) in [(23, 16), (24, 17)] {
+        let frames: Vec<_> = (0..110)
+            .map(|i| {
+                let mut frame = split_frame((16..100).contains(&i) && i != gap);
+                // Without a pane change first, layout selection refuses the split itself.
+                if (16..19).contains(&i) {
+                    frame.faces.push(face(290., 100., 34., 0.95));
+                }
+                frame
+            })
+            .collect();
+        for flags in [&["--use-stack-crop"][..], &["--use-stack-crop", "--min-split-duration", "0"]] {
+            assert_eq!(layout_changes(flags, &frames), [start, 100], "gap {gap}, {flags:?}");
+        }
+    }
+}
+
+#[test]
+fn a_letterbox_within_the_minimum_refuses_the_split() {
+    use super::super::render_tests::render_frames;
+
+    let frames: Vec<_> = (0..120)
+        .map(|i| Input {
+            centres: if i < 16 { vec![72.] } else { vec![72., 236.] },
+            graphic: i >= 50,
+            ..Input::empty()
+        })
+        .collect();
+    let flags = ["--use-stack-crop", "--keep-text"];
+    let history = HistorySmoothingVideoProcessor::new();
+    let split = render_frames(history, SOURCE, RATE, WINDOW, &flags, &frames, is_split);
+    assert_eq!(split[..50].iter().position(|&split| split), None);
+}
+
+#[test]
 fn a_cut_and_eof_drain_short_splits_in_source_order() {
     let frames: Vec<_> = (0..120)
         .map(|i| Frame {
@@ -114,7 +151,10 @@ fn extra_split_evidence_preserves_pans_departures_and_split_exits() {
                 0..16 | 75..90 => Input::subject(4.),
                 16..40 | 90..99 => Input::empty(),
                 40..57 => Input::subject(150.),
-                57..75 | 99..120 | 196.. => Input::subject(72.),
+                // Far from the edge and the centre, so this return is confirmed
+                // only after the departure starts, and cancels it.
+                99..120 => Input::subject(100.),
+                57..75 | 196.. => Input::subject(72.),
                 _ => Input { centres: vec![72., 236.], ..Input::empty() },
             };
             frame.cut = i == 75;
