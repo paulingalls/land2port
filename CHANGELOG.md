@@ -2,6 +2,26 @@
 
 `xp.py release stamp` writes this file from the notes in `changes/`.
 
+## 0.8.1
+
+With stacked face following, a small third face is ignored for layout when
+the second-largest face has at least six times its area. In history smoothing,
+a single crop can pan with the continuing subject during a refused split while
+their face overlaps the crop. It stays put when the shot returns to that crop
+within a second, unless the subject's face centre would leave it. A second
+person can leave the picture during the pan.
+
+Release steps: Standard release.
+
+With stacked face following, frame only the larger of two faces when its area
+is at least four times the smaller's, including the pair left by the small-third
+rule. In 11 of 12 logged shots with a typical ratio of at least 4:1, the smaller
+face was in the background. A distant second person can be left out. History
+smoothing also skips an opening split if the second face becomes small within
+the split minimum. A zero minimum disables that opening check.
+
+Release steps: Standard release.
+
 ## 0.8.0
 
 Update anyhow, bytes, crossbeam-epoch, h2, imageproc, openssl, rand, rustix, rustls, rustls-webpki, serde_json, tokio and webpki-roots to releases that fix published security advisories.
