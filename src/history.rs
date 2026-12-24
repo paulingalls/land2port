@@ -22,6 +22,7 @@ pub(crate) struct Departure {
     pub centre: CropResult,
 }
 
+#[derive(Clone)]
 pub(crate) struct ResolvedTarget {
     pub crop: CropResult,
     pub detected: bool,

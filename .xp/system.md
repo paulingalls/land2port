@@ -40,7 +40,12 @@ counts as subject evidence. A track started from behind leaves the graphic
 decision unchanged →
 `ShotTarget` calculates a `Single`, `Stacked` or `Resize` crop. It remembers a
 three-face stack arrangement through detection loss and resets it at cuts
-→ a smoother picks the crop → `image::create_cropped_image` renders →
+→ a smoother picks the crop. With history smoothing, stacking and face
+following, `--min-split-duration` (default 3 seconds) checks mid-shot split
+admission beyond the smoothing window. Set it to zero for 0.6.0 behavior.
+A longer smoothing window takes precedence. Extra look-ahead buffers RGB
+frames at about `width × height × 3` bytes each, with no cap →
+`image::create_cropped_image` renders →
 `video_sink` encodes on its own thread and pairs each frame with its queued time.
 `--prioritize-text` bypasses CLIP and uses the per-frame OCR area rule.
 Before conversion, effective `--keep-text` scans local regular files for burned-in

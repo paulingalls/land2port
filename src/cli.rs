@@ -43,6 +43,14 @@ pub struct Args {
     #[argh(option, default = "1.0")]
     pub smooth_duration: f32,
 
+    /// minimum mid-shot split duration in seconds (default 3). Applies to
+    /// history smoothing with --object face, following and --use-stack-crop.
+    /// Zero restores 0.6.0 behavior. A longer --smooth-duration takes
+    /// precedence. Each extra look-ahead frame uses width × height × 3
+    /// bytes of RGB storage, with no memory cap.
+    #[argh(option, default = "3.0", from_str_fn(nonnegative_seconds))]
+    pub min_split_duration: f64,
+
     /// minimum confidence for new subjects (default 0.75). Once
     /// a face's detections at this threshold span a quarter second, it can
     /// continue at two thirds of it, including after a gap of up to 0.25
@@ -125,6 +133,15 @@ pub struct Args {
     /// encode directly over a network mount (e.g. GCS FUSE on Cloud Run)
     #[argh(switch)]
     pub local_stage: bool,
+}
+
+fn nonnegative_seconds(value: &str) -> Result<f64, String> {
+    let seconds: f64 = value.parse().map_err(|_| "expected a finite nonnegative number")?;
+    if seconds.is_finite() && seconds >= 0. {
+        Ok(seconds)
+    } else {
+        Err("expected a finite nonnegative number".into())
+    }
 }
 
 impl Args {
