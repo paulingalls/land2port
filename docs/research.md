@@ -125,11 +125,15 @@ Following every such person made the camera swing out and back in under a second
 on two of 18 passages chosen before viewing. A crop the shot returns to within a
 second is now left only for someone whose face centre would leave it.
 
-On three clips with a clear main person, frames where the held crop hid over a
-quarter of the largest face's width fell from 80 to 23. The two passages that
-shaped the return rule are framed as before, apart from two frames.
-`docs/measurements/held-crops.tsv` has every clip. The count means little where
-its `largest_face` is `crowd`, `background` or `other` (not the person followed).
+On the four clips with a clear main person, frames where the held crop hid over a
+quarter of the largest face's width fell from 89 to 32; one of them stayed at 9.
+In `street-two-men` they rose from 17 to 60, because the small-third-face rule turns
+its flickering splits into one refused split. The crop then follows the speaker, and
+the largest face belongs to a second man who leaves the picture. The user accepted
+that. `docs/measurements/held-crops.tsv` has every clip. The two passages that shaped
+the return rule are marked tuned there, which leaves 16 untuned. The count means
+little where `largest_face` is `crowd`, `background` or `other` (not the person
+followed).
 
 Splits that open a shot can still be brief.
 
