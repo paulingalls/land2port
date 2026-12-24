@@ -42,12 +42,20 @@ decision unchanged →
 three-face stack arrangement through detection loss and resets it at cuts
 → a smoother picks the crop. With stacking and face following, exactly three faces
 are laid out as two if the second-largest has at least six times the smallest's
-area. With history smoothing, stacking and face following, `--min-split-duration` (default 3 seconds) checks mid-shot split
+area. For exactly two faces, including that remaining pair, layout uses only the
+larger when it has at least four times the smaller's area. This can leave out a
+distant second person. At a typical ratio of 4:1 or higher, 11 of 12 logged shots
+had a background second face. History smoothing holds an existing split through
+ratio crossings shorter than a quarter of its window. Simple smoothing and
+`--smooth-duration 0` choose layout per frame. With history smoothing, stacking
+and face following, `--min-split-duration` (default 3 seconds) checks mid-shot split
 admission beyond the smoothing window. It skips a change between splits when the
 first split returns within the minimum. A refused split can pan with the
 continuing subject while their face overlaps the single crop. It holds when the
-shot returns to that crop within a second and their face centre stays inside. Zero disables the
-minimum, the hold between splits and following through refused splits.
+shot returns to that crop within a second and their face centre stays inside.
+History opens on the larger face if the split would end within the minimum
+because the second face becomes small. Zero disables the minimum, the hold
+between splits, the opening-split check and following through refused splits.
 A longer smoothing window takes precedence. Extra look-ahead buffers RGB
 frames at about `width × height × 3` bytes each, with no cap →
 `image::create_cropped_image` renders →

@@ -119,6 +119,15 @@ In about 50 logged clips, only the unwanted third-face layout reached a 6:1
 ratio between the second-largest and smallest faces. Sports footage reached
 3:1 to 5.3:1, where a lower cutoff would switch layouts as the face sizes changed.
 
+With stacking and face following, exactly two faces use one crop on the larger
+when its area is at least four times the smaller's. The rule also applies to the
+pair left by the small-third rule. Of 12 logged shots with a typical ratio of at
+least 4:1, 11 had a background second face and one was arguable. A three-person
+podcast reached 2.77:1 between its largest and smallest faces. The 4:1 threshold
+can leave a distant second person out of the picture. History smoothing keeps an
+existing split through ratio crossings shorter than a quarter of its window.
+Simple smoothing and `--smooth-duration 0` choose the layout per frame.
+
 An early refused-split pan crossed empty space to reach a subject outside the
 crop. The pan now requires the chosen face to overlap the crop on each frame.
 Following every such person made the camera swing out and back in under a second
@@ -135,7 +144,10 @@ the return rule are marked tuned there, which leaves 16 untuned. The count means
 little where `largest_face` is `crowd`, `background` or `other` (not the person
 followed).
 
-Splits that open a shot can still be brief.
+With history smoothing, an opening split gives way to a single crop on the
+larger face when the second face becomes small for long enough to confirm the
+layout within `--min-split-duration`. Splits that end for other reasons can
+still open a shot. A zero minimum disables the opening check.
 
 ### Rejected: planning each shot as a whole
 
