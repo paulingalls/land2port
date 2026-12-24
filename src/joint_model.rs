@@ -1,7 +1,7 @@
 use crate::cli::Args;
 use crate::config::{self, JOINT_MODEL};
 use crate::followed_faces;
-use crate::{inference, metrics};
+use crate::metrics;
 use anyhow::{Context, Result, ensure};
 use usls::{Device, Hbb, Image, Model, Runtime, models::YOLO};
 
@@ -29,7 +29,7 @@ impl JointModel {
 
     pub(crate) fn detect(&mut self, image: &Image) -> Result<Vec<Hbb>> {
         let mut results = metrics::time("joint", || {
-            inference::run(|| self.0.forward(std::slice::from_ref(image)))
+            self.0.forward(std::slice::from_ref(image))
         })
         .with_context(|| format!("run {NAME} ({JOINT_MODEL})"))?;
         ensure!(

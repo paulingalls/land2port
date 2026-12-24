@@ -1,7 +1,7 @@
 use crate::cli::Args;
 use crate::image::CutDetector;
 use crate::video_source::VideoSource;
-use crate::{inference, metrics};
+use crate::metrics;
 use anyhow::{Context, Result, ensure};
 use image::imageops::{FilterType, crop_imm, resize};
 use std::ops::Range;
@@ -322,7 +322,7 @@ pub(crate) fn scan(args: &Args) -> Result<Option<ShotLayouts>> {
                         FilterType::Triangle,
                     ));
                     let result = metrics::time("subtitle_ocr", || {
-                        inference::run(|| model.forward(std::slice::from_ref(&input)))
+                        model.forward(std::slice::from_ref(&input))
                     })?;
                     let text = result
                         .first()
