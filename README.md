@@ -201,7 +201,7 @@ Based on the number of detected objects, the tool calculates optimal crop areas:
 - **2 objects**: 
   - If objects are close: Single crop containing both
   - If objects are far apart: Two stacked crops (when `--use-stack-crop` is enabled)
-- **3 objects** stay together when they fit in a single crop. With stacking enabled, spread-out faces use a split arrangement chosen for the shot.
+- **3 objects** stay together when they fit in a single crop. With stacking enabled, spread-out faces use a split arrangement chosen for the shot. With face following on, layout uses only the two largest of exactly three faces if the second-largest has at least six times the smallest's area.
 - **4 objects** stay together if they fit in a single crop. Otherwise, `--use-stack-crop` places the left pair on top and the right pair below when each pair fits in its own 9:8 crop.
 - **5 or more objects**, or four without a viable stack, use a single crop. It frames the group when possible, follows a subject with at least 1.5 times the area of every other subject, and otherwise centers on the frame.
 
@@ -222,7 +222,10 @@ history smoothing holds the on-screen split if the target returns within that
 tolerance for a quarter of the smoothing window (at least two frames) before
 the minimum is up.
 Lasting changes arrive on their usual frame. This check adds no buffering.
-Set `--min-split-duration 0` to restore 0.6.0 behavior.
+During a refused split, the single crop pans with the continuing subject while
+their face overlaps the crop. A second person can leave the picture during that
+pan. Set `--min-split-duration 0` to disable the minimum, the hold between splits
+and following through refused splits.
 
 The minimum is converted to frames at the average source rate and rounded up.
 Each frame beyond the smoothing window buffers about `width × height × 3`
