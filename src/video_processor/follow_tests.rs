@@ -7,6 +7,7 @@ use usls::Hbb;
 mod body;
 mod split;
 mod standout;
+mod steady_split;
 
 const SOURCE: (u32, u32) = (320, 180);
 const RATE: usize = 24;

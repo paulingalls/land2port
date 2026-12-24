@@ -98,12 +98,24 @@ converter. Share of frames with no detection:
   `--min-split-duration` defaults to 3. On 18 other clips, splits under three seconds
   went from 7 to 0 and interview splits did not change.
 
-Known gaps in 0.7.0:
+With stacked face following and history smoothing, the minimum also keeps the
+on-screen split when a dissimilar split is selected and the original returns.
+The return needs a quarter window of consecutive similar targets (at least two
+frames) within the same look-ahead. A cut ends the search for a return.
+A simulation on logged targets from 23 clips held all three brief changes and
+kept both lasting changes on their original frames. Rendered synthetic tests
+confirm that the implementation holds brief pane rearrangements and position
+jumps and preserves the timing of lasting changes.
 
-- The minimum covers a single crop becoming a split. It does not cover one split
-  changing to another. Two clips of a seated group of four show such flips, lasting
-  0.8 to 1.5 seconds, when someone leans or bends away. 0.5.0 had one of the three.
-  These were measured by a user of the converter and are not yet reproduced here.
+The finished build was then run on eight of those clips. All three brief changes
+were gone, and the six clips without one were framed the same on every frame.
+After a held change the camera stays where it was, so later framing can differ
+from 0.7.0 by up to 87 pixels of a 1920-wide source. A portrait on the wall
+counts as a face: with it covered, 0.7.0 kept one of the three changes, and the
+new build had none with or without it.
+
+Remaining limits:
+
 - Splits that open a shot can still be brief.
 - The crop holds still while a split is refused.
 - A portrait on a wall can be detected as a face for a whole clip, at about 0.81

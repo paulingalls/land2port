@@ -42,7 +42,8 @@ decision unchanged →
 three-face stack arrangement through detection loss and resets it at cuts
 → a smoother picks the crop. With history smoothing, stacking and face
 following, `--min-split-duration` (default 3 seconds) checks mid-shot split
-admission beyond the smoothing window. Set it to zero for 0.6.0 behavior.
+admission beyond the smoothing window. It skips a change between splits when the
+first split returns within the minimum. Set it to zero for 0.6.0 behavior.
 A longer smoothing window takes precedence. Extra look-ahead buffers RGB
 frames at about `width × height × 3` bytes each, with no cap →
 `image::create_cropped_image` renders →

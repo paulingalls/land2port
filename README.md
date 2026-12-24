@@ -123,7 +123,7 @@ cargo run --release -- \
 - `--use-stack-crop` enables stacked layouts for two, three or four subjects.
 - `--smooth-percentage <FLOAT>`: Smoothing threshold percentage (default: `7.5`)
 - `--smooth-duration <FLOAT>`: Smoothing duration in seconds (default: `1.0`)
-- `--min-split-duration <SECONDS>` sets the minimum mid-shot split duration for stacked face following with history smoothing (default `3.0`).
+- `--min-split-duration <SECONDS>` sets the minimum mid-shot split duration for stacked face following with history smoothing (default `3.0`). It skips a change between splits when the first split returns within the minimum.
 - `--use-simple-smoothing`: Use simple smoothing instead of history smoothing
 
 #### Cut Detection Options
@@ -217,7 +217,12 @@ With `--object face --use-stack-crop` and face following enabled, history
 smoothing starts a mid-shot split only if it lasts at least
 `--min-split-duration`. A longer `--smooth-duration` takes precedence. Missed
 detections can interrupt the split for less than a quarter of the smoothing
-window. Set `--min-split-duration 0` to restore 0.6.0 behavior.
+window. When a different split is selected outside `--smooth-percentage`,
+history smoothing holds the on-screen split if the target returns within that
+tolerance for a quarter of the smoothing window (at least two frames) before
+the minimum is up.
+Lasting changes arrive on their usual frame. This check adds no buffering.
+Set `--min-split-duration 0` to restore 0.6.0 behavior.
 
 The minimum is converted to frames at the average source rate and rounded up.
 Each frame beyond the smoothing window buffers about `width × height × 3`
