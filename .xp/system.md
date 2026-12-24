@@ -100,6 +100,8 @@ names. A machine without the folder can still run every hook.
   is a runtime-fetched [repackaged PINTO model zoo 472 export](https://huggingface.co/paulingalls/deimv2-wholebody34-n-onnx)
   under Apache-2.0 and DINOv3. Eligible runs fail on download or load errors.
 - `lefthook.yml`, `.githooks/check.sh`: every check
+- `docs/research.md`: models, settings and designs already tried, with results; read
+  it before repeating a study
 - `docs/code-review-findings.md`: older backlog; confirm an item still applies first
 
 **Worktree setup**: automatic. XP runs `scripts/worktree-setup.sh` in each new
