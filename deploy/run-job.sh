@@ -12,6 +12,9 @@ usage() {
     echo "  --ver <v>                 Model version: 6, 8, 10, 11 (default: 11)"
     echo "  --smooth-percentage <f>   Smooth percentage threshold (default: 7.5)"
     echo "  --smooth-duration <f>     Smooth duration in seconds (default: 1.0)"
+    echo "  --min-split-duration <s>  Minimum mid-shot split for stacked face following with history smoothing (default: 3)"
+    echo "                            Zero restores 0.6.0 behavior. A longer smooth duration takes precedence."
+    echo "                            Extra look-ahead uses width x height x 3 bytes per frame, with no cap."
     echo "  --object-prob-threshold <f>  Object probability threshold (default: 0.75)"
     echo "  --cut-similarity <f>      Cut similarity threshold (default: 0.4)"
     echo "  --cut-start <f>           Cut start threshold (default: 0.8)"
@@ -59,7 +62,7 @@ while [ $# -gt 0 ]; do
             JOB_NAME="$2"; shift 2 ;;
         --bucket)
             BUCKET_NAME="$2"; shift 2 ;;
-        --object|--scale|--ver|--smooth-percentage|--smooth-duration|--object-prob-threshold|--cut-similarity|--cut-start|--text-area-threshold|--text-prob-threshold)
+        --object|--scale|--ver|--smooth-percentage|--smooth-duration|--min-split-duration|--object-prob-threshold|--cut-similarity|--cut-start|--text-area-threshold|--text-prob-threshold)
             EXTRA_ARGS="${EXTRA_ARGS},${1},${2}"; shift 2 ;;
         --use-stack-crop|--use-simple-smoothing|--keep-text|--prioritize-text|--add-captions)
             EXTRA_ARGS="${EXTRA_ARGS},${1}"; shift ;;

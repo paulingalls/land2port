@@ -274,7 +274,7 @@ if __name__ == "__main__":
         resize = fixture(root, "resize", [(slate_source(root), 12)])
         low = fixture(root, "low", [(portrait_source(root, "low", three_narrow), 12)])
         high = fixture(root, "high", [(portrait_source(root, "high", three_wide), 12)])
-        across = fixture(root, "across", [(one, 10), (two, 10), (one, 10)])
+        across = fixture(root, "across", [(one, 10), (two, 20), (one, 10)])
         brief = fixture(root, "brief", [(one, 10), (two, 3), (one, 9)])
         edited = fixture(root, "edited", [(one, 10), (cut, 3), (one, 9)])
         fast = fixture(root, "fast", [(one, 1), (two, 2), (one, 1)], fast=True)

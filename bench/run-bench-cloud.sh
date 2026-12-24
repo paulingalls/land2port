@@ -13,10 +13,14 @@ set -euo pipefail
 #   ./bench/run-bench-cloud.sh fast-cut-detect bench-input.mp4 --scale m
 #
 # Options are the same as deploy/run-job.sh (--object, --scale, --device, ...).
+# --min-split-duration <s> sets the minimum mid-shot split for stacked face
+# following with history smoothing (default 3). Zero restores 0.6.0 behavior.
+# A longer smooth duration takes precedence. Each extra look-ahead frame uses
+# width x height x 3 bytes, with no cap.
 # Use the same input file and options for every run you intend to compare.
 
 usage() {
-    sed -n '4,16p' "$0"
+    sed -n '4,20p' "$0"
     exit 1
 }
 
@@ -55,7 +59,7 @@ while [ $# -gt 0 ]; do
             BUCKET_NAME="$2"; shift 2 ;;
         --prefix)
             PREFIX="$2"; shift 2 ;;
-        --object|--scale|--ver|--smooth-percentage|--smooth-duration|--object-prob-threshold|--cut-similarity|--cut-start|--text-area-threshold|--text-prob-threshold)
+        --object|--scale|--ver|--smooth-percentage|--smooth-duration|--min-split-duration|--object-prob-threshold|--cut-similarity|--cut-start|--text-area-threshold|--text-prob-threshold)
             EXTRA_ARGS="${EXTRA_ARGS},${1},${2}"; shift 2 ;;
         --use-stack-crop|--use-simple-smoothing|--keep-text|--prioritize-text|--add-captions)
             EXTRA_ARGS="${EXTRA_ARGS},${1}"; shift ;;

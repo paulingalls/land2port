@@ -6,6 +6,7 @@ use crate::video_processor::{SmoothingTiming, VideoProcessor};
 use crate::video_processor_utils;
 use crate::video_sink::VideoSink;
 use anyhow::Result;
+use std::collections::VecDeque;
 
 #[derive(Default)]
 pub struct HistorySmoothingVideoProcessor {
@@ -13,6 +14,8 @@ pub struct HistorySmoothingVideoProcessor {
     camera_count: usize,
     crop_before_graphic: Option<CropResult>,
     history: CropHistory,
+    waiting: VecDeque<(FrameData, ResolvedTarget)>,
+    extra_lookahead: usize,
     departure_start: Option<usize>,
     last_emitted_target: Option<CropArea>,
     emitted: usize,
@@ -185,7 +188,7 @@ impl HistorySmoothingVideoProcessor {
             // `--no-follow` promises 0.5.0 output, which kept brief splits.
             if followed_faces::enabled(args)
                 && matches!((camera, &selected), (CropResult::Single(_), CropResult::Stacked(..)))
-                && !split_lasts(frames, timing.window)
+                && !self.split_lasts(timing.window)
             {
                 camera.clone()
             } else {
@@ -214,6 +217,27 @@ impl HistorySmoothingVideoProcessor {
             return target;
         }
         selected
+    }
+
+    fn split_lasts(&self, window: usize) -> bool {
+        let required = (window + 1).max(window + self.extra_lookahead);
+        let frames = self.history.iter().chain(self.waiting.iter().map(|(frame, _)| frame));
+        let mut gap = 0;
+        // Retain the original endpoint check so a gap there cannot start a split earlier.
+        self.history.len() > window
+            && matches!(self.history[window].crop, CropResult::Stacked(..))
+            && self.history.len() + self.waiting.len() >= required
+            && frames.take(required).enumerate().all(|(index, frame)| match frame.crop {
+                CropResult::Stacked(..) => {
+                    gap = 0;
+                    true
+                }
+                CropResult::Resize(_) => false,
+                CropResult::Single(_) => {
+                    gap += 1;
+                    index + 1 < required && gap < (window / 4).max(1)
+                }
+            })
     }
 
     fn ingest(
@@ -277,18 +301,6 @@ impl HistorySmoothingVideoProcessor {
 
 const MINIMUM_PAN_SECONDS: f64 = 0.25;
 const DEPARTURE_PAN_SECONDS: f64 = 1.0;
-
-/// Whether a split holds for the whole look-ahead, apart from brief missed detections.
-/// A cut or the end of the video leaves too few frames for it to last.
-fn split_lasts(frames: &CropHistory, window: usize) -> bool {
-    let mut gap = 0;
-    frames.len() > window
-        && matches!(frames[window].crop, CropResult::Stacked(..))
-        && frames.iter().all(|frame| {
-            gap = if matches!(frame.crop, CropResult::Stacked(..)) { 0 } else { gap + 1 };
-            gap < (window / 4).max(1) && !matches!(frame.crop, CropResult::Resize(_))
-        })
-}
 
 fn select_layout(
     frames: &CropHistory,
@@ -361,6 +373,10 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             self.finalize_processing(args, viewer)?;
             *self = Self::new();
         }
+        if self.timing.is_none() && args.use_stack_crop && followed_faces::enabled(args) {
+            let minimum_frames = (args.min_split_duration * timing.frame_rate).ceil() as usize;
+            self.extra_lookahead = minimum_frames.saturating_sub(timing.window);
+        }
         self.timing = Some(timing);
         let frame = FrameData {
             crop: latest.crop.clone(),
@@ -371,11 +387,22 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             starts_track: false,
             departure: latest.departure.clone(),
         };
-        self.ingest(frame, latest, args, viewer, timing)
+        if self.extra_lookahead == 0 {
+            return self.ingest(frame, latest, args, viewer, timing);
+        }
+        self.waiting.push_back((frame, latest.clone()));
+        if self.waiting.len() > self.extra_lookahead {
+            let (frame, latest) = self.waiting.pop_front().unwrap();
+            self.ingest(frame, &latest, args, viewer, timing)?;
+        }
+        Ok(())
     }
 
     fn finalize_processing(&mut self, args: &Args, viewer: &mut VideoSink) -> Result<()> {
         if let Some(timing) = self.timing {
+            while let Some((frame, latest)) = self.waiting.pop_front() {
+                self.ingest(frame, &latest, args, viewer, timing)?;
+            }
             while !self.history.is_empty() {
                 self.emit(args, viewer, timing)?;
             }
