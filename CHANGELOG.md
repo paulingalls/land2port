@@ -2,6 +2,35 @@
 
 `xp.py release stamp` writes this file from the notes in `changes/`.
 
+## 0.8.0
+
+Update anyhow, bytes, crossbeam-epoch, h2, imageproc, openssl, rand, rustix, rustls, rustls-webpki, serde_json, tokio and webpki-roots to releases that fix published security advisories.
+
+The latest video-rs release, 0.13.0, pins url to 2.5.8. No crate in the build that depends on url calls the affected Url::origin().
+
+Release steps: None.
+
+Upgrade to ONNX Runtime 1.31. Building now requires Rust 1.92 or newer.
+The first CoreML run after upgrading recompiles its cache.
+
+ONNX Runtime 1.31 fixes the memory leak on Arm, so model calls no longer start a
+thread each.
+
+Linux GPU builds now require CUDA 13. The Cloud Run image targets CUDA 13.0
+and TensorRT 10.13 and has yet to be built or run.
+
+Release steps: Update Rust to 1.92 or newer. If you used `--device trt:0` on Linux, delete `~/.cache/usls/caches/tensorrt` before running the upgrade.
+
+With stacked face following and history smoothing, keep the current split when
+it returns within the minimum split duration. A person who leans out briefly
+can stay partly outside the picture until they return.
+
+Release steps: None.
+
+Remove the unused slsl dependency and update futures-util to 0.3.34 and hyper to 1.13.1, removing pin-utils from the dependency graph.
+
+Release steps: None.
+
 ## 0.7.0
 
 History smoothing with stacked face following now requires a mid-shot split to last at least three seconds by default. Set `--min-split-duration` to adjust it, or set it to zero to restore 0.6.0 behavior.
