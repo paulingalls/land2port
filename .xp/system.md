@@ -54,7 +54,8 @@ first split returns within the minimum. A refused split can pan with the
 continuing subject while their face overlaps the single crop. It holds when the
 shot returns to that crop within a second and their face centre stays inside.
 History opens on the larger face if the split would end within the minimum
-because the second face becomes small. Zero disables the minimum, the hold
+because the second face becomes small and does not grow back within the
+smoothing window. Zero disables the minimum, the hold
 between splits, the opening-split check and following through refused splits.
 A longer smoothing window takes precedence. Extra look-ahead buffers RGB
 frames at about `width × height × 3` bytes each, with no cap →

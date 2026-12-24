@@ -146,7 +146,8 @@ followed).
 
 With history smoothing, an opening split gives way to a single crop on the
 larger face when the second face becomes small for long enough to confirm the
-layout within `--min-split-duration`. Splits that end for other reasons can
+layout within `--min-split-duration`. A face that grows back within the smoothing
+window keeps the split, as it does mid-shot. Splits that end for other reasons can
 still open a shot. A zero minimum disables the opening check.
 
 ### Rejected: planning each shot as a whole

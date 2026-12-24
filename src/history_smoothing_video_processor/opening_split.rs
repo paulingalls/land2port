@@ -19,19 +19,21 @@ impl HistorySmoothingVideoProcessor {
                     crop::is_crop_similar(crop, &frame.crop, width, args.smooth_percentage)
                 });
                 run = if similar { run + 1 } else { 1 };
-                if run >= (timing.window / 4).max(2) {
-                    let heads = [&first.objects[0], &first.objects[1]];
-                    return Some(crop::calculate_crop_from_largest_head(
-                        width, first.image.height() as f32, &heads,
-                    ));
+                if run > timing.window {
+                    break;
                 }
                 previous = Some(&frame.crop);
             } else if frame.object_count == 2 && matches!(frame.crop, CropResult::Stacked(..)) {
-                previous = None;
+                // Layout selection holds a split that returns within the window.
+                run = 0;
             } else {
                 break;
             }
         }
-        None
+        if run < (timing.window / 4).max(2) {
+            return None;
+        }
+        let heads = [&first.objects[0], &first.objects[1]];
+        Some(crop::calculate_crop_from_largest_head(width, first.image.height() as f32, &heads))
     }
 }
