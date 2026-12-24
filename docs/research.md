@@ -107,6 +107,13 @@ kept both lasting changes on their original frames. Rendered synthetic tests
 confirm that the implementation holds brief pane rearrangements and position
 jumps and preserves the timing of lasting changes.
 
+The finished build was then run on eight of those clips. All three brief changes
+were gone, and the six clips without one were framed the same on every frame.
+After a held change the camera stays where it was, so later framing can differ
+from 0.7.0 by up to 87 pixels of a 1920-wide source. A portrait on the wall
+counts as a face: with it covered, 0.7.0 kept one of the three changes, and the
+new build had none with or without it.
+
 Remaining limits:
 
 - Splits that open a shot can still be brief.
