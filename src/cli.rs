@@ -46,10 +46,12 @@ pub struct Args {
     /// minimum mid-shot split duration in seconds (default 3). Applies to
     /// history smoothing with --object face, following and --use-stack-crop.
     /// Skips a change between splits when the first split returns within the minimum.
+    /// Skips an opening split when the second face becomes small within the minimum.
     /// During a refused split, follows the continuing subject while their face
-    /// is partly in the single crop. Zero disables the minimum, the hold between splits and following through refused splits.
-    /// A longer --smooth-duration takes precedence. Each extra look-ahead frame uses width × height × 3
-    /// bytes of RGB storage, with no memory cap.
+    /// is partly in the single crop. Zero disables the minimum, the hold between
+    /// splits, the opening-split check and following through refused splits.
+    /// A longer --smooth-duration takes precedence for mid-shot admission. Each
+    /// extra look-ahead frame uses width × height × 3 bytes of RGB storage, with no memory cap.
     #[argh(option, default = "3.0", from_str_fn(nonnegative_seconds))]
     pub min_split_duration: f64,
 
@@ -86,8 +88,14 @@ pub struct Args {
     #[argh(switch)]
     pub headless: bool,
 
-    /// enable stack crop. With face following and exactly three faces, ignore
-    /// the smallest for layout if the second-largest has at least six times its area.
+    /// enable stack crop. With face following, drop the smallest of exactly three
+    /// faces from layout if the second-largest has at least six times its area.
+    /// For two faces, including that remaining pair, frame only the larger if it
+    /// has at least four times the area. In 11 of 12 logged shots with a typical
+    /// ratio of 4:1 or above, the second face was in the background. A distant
+    /// second person can be left out.
+    /// History smoothing holds a split through crossings shorter than a quarter of
+    /// its window. Simple smoothing and --smooth-duration 0 choose layout per frame.
     #[argh(switch)]
     pub use_stack_crop: bool,
 

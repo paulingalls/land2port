@@ -11,6 +11,7 @@ pub struct FrameData {
     pub objects: Vec<Hbb>,
     pub counted: Option<CropArea>,
     pub starts_track: bool,
+    pub small_second: bool,
     pub departure: Option<Departure>,
 }
 
@@ -28,6 +29,7 @@ pub(crate) struct ResolvedTarget {
     pub detected: bool,
     pub supported: Vec<(usize, CropArea)>,
     pub starts_track: bool,
+    pub small_second: bool,
     pub departure: Option<Departure>,
     pub cancelled_departure: Option<usize>,
     pub departure_confirmed: bool,
@@ -137,6 +139,7 @@ impl ShotTarget {
             detected: false,
             supported: Vec::new(),
             starts_track: false,
+            small_second: false,
             departure: None,
             cancelled_departure: None,
             departure_confirmed: false,

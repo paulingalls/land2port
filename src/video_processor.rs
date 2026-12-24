@@ -69,16 +69,18 @@ fn render_frame(
     viewer: &mut VideoSink,
     timing: SmoothingTiming,
 ) -> Result<()> {
-    let pair = if args.use_stack_crop && crate::followed_faces::enabled(args) {
-        crop::without_small_third(objects)
+    let reduced_faces = if args.use_stack_crop && crate::followed_faces::enabled(args) {
+        crop::layout_faces(objects)
     } else {
         None
     };
-    let layout_objects = pair.as_ref().map_or(objects, |pair| pair.as_slice());
+    let layout_objects = reduced_faces.as_ref().map_or(objects, |faces| faces.as_slice());
     let history_window = if processor.uses_history() { timing.window } else { 0 };
-    let latest = target.resolve(
+    let mut latest = target.resolve(
         layout_objects, is_graphic, is_cut, img, args, timing.frame_rate, history_window,
     )?;
+    latest.small_second = objects.len() > 1 && layout_objects.len() == 1
+        && matches!(latest.crop, crop::CropResult::Single(_));
     processor.print_debug_info(objects, &latest.crop, is_graphic);
 
     if timing.window > 0 {

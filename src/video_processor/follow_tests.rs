@@ -5,7 +5,9 @@ use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
 use usls::Hbb;
 
 mod body;
+mod opening_split;
 mod refused_split;
+mod small_second;
 mod small_third;
 mod split;
 mod standout;
@@ -22,6 +24,7 @@ struct Frame {
     bodies: Vec<Hbb>,
     marks: Vec<(f32, f32, u8)>,
     cut: bool,
+    graphic: bool,
 }
 
 fn face(x: f32, y: f32, size: f32, score: f32) -> Hbb {
@@ -146,10 +149,11 @@ fn render_timed<T>(
             ready.extend(still.finish());
             ready
                 .into_iter()
-                .map(|frame| GraphicFrame {
+                .zip(frames)
+                .map(|(frame, scenario)| GraphicFrame {
                     frame,
                     text: None,
-                    is_graphic: false,
+                    is_graphic: scenario.graphic,
                 })
                 .collect()
         },

@@ -8,6 +8,7 @@ use crate::video_sink::VideoSink;
 use anyhow::Result;
 use std::collections::VecDeque;
 
+mod opening_split;
 mod pan;
 mod refused_split;
 use pan::Pan;
@@ -71,7 +72,7 @@ impl HistorySmoothingVideoProcessor {
             other => other.clone(),
         };
         let Some(camera) = &self.camera else {
-            return target;
+            return self.opening_single(timing, args).unwrap_or(target);
         };
         if let (CropResult::Single(area), CropResult::Single(_)) = (camera, &target) {
             if self.pan.is_none() && departure.is_none() {
@@ -353,6 +354,7 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             objects: objects.iter().map(|&object| object.clone()).collect(),
             counted: None,
             starts_track: false,
+            small_second: latest.small_second,
             departure: latest.departure.clone(),
         };
         if self.extra_lookahead == 0 {
