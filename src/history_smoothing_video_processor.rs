@@ -216,6 +216,43 @@ impl HistorySmoothingVideoProcessor {
         selected
     }
 
+    fn ingest(
+        &mut self,
+        frame: FrameData,
+        latest: &ResolvedTarget,
+        args: &Args,
+        viewer: &mut VideoSink,
+        timing: SmoothingTiming,
+    ) -> Result<()> {
+        if let Some(start) = latest.cancelled_departure {
+            for frame in &mut self.history {
+                if frame.departure.as_ref().is_some_and(|departure| departure.start == start) {
+                    frame.departure = None;
+                }
+            }
+        }
+        if let Some(departure) = latest.departure.as_ref().filter(|_| latest.departure_confirmed) {
+            for frame in self.history.iter_mut().skip(departure.start.saturating_sub(self.emitted))
+            {
+                frame.departure = Some(departure.clone());
+            }
+        }
+        self.history.push_back(frame);
+        let mut starts_track = latest.starts_track;
+        for (index, area) in &latest.supported {
+            if let Some(queued) = index.checked_sub(self.emitted).and_then(|i| self.history.get_mut(i)) {
+                queued.counted = Some(area.clone());
+                queued.starts_track = std::mem::take(&mut starts_track);
+                queued.crop = CropResult::Single(area.clone());
+                queued.object_count = queued.centres.len();
+            }
+        }
+        if self.history.len() > timing.window {
+            self.emit(args, viewer, timing)?;
+        }
+        Ok(())
+    }
+
     fn emit(&mut self, args: &Args, viewer: &mut VideoSink, timing: SmoothingTiming) -> Result<()> {
         let crop = self.next_crop(timing, args);
         let frame = self.history.pop_front().unwrap();
@@ -325,19 +362,6 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             *self = Self::new();
         }
         self.timing = Some(timing);
-        if let Some(start) = latest.cancelled_departure {
-            for frame in &mut self.history {
-                if frame.departure.as_ref().is_some_and(|departure| departure.start == start) {
-                    frame.departure = None;
-                }
-            }
-        }
-        if let Some(departure) = latest.departure.as_ref().filter(|_| latest.departure_confirmed) {
-            for frame in self.history.iter_mut().skip(departure.start.saturating_sub(self.emitted))
-            {
-                frame.departure = Some(departure.clone());
-            }
-        }
         let frame = FrameData {
             crop: latest.crop.clone(),
             image: img.clone(),
@@ -347,20 +371,7 @@ impl VideoProcessor for HistorySmoothingVideoProcessor {
             starts_track: false,
             departure: latest.departure.clone(),
         };
-        self.history.push_back(frame);
-        let mut starts_track = latest.starts_track;
-        for (index, area) in &latest.supported {
-            if let Some(queued) = index.checked_sub(self.emitted).and_then(|i| self.history.get_mut(i)) {
-                queued.counted = Some(area.clone());
-                queued.starts_track = std::mem::take(&mut starts_track);
-                queued.crop = CropResult::Single(area.clone());
-                queued.object_count = queued.centres.len();
-            }
-        }
-        if self.history.len() > timing.window {
-            self.emit(args, viewer, timing)?;
-        }
-        Ok(())
+        self.ingest(frame, latest, args, viewer, timing)
     }
 
     fn finalize_processing(&mut self, args: &Args, viewer: &mut VideoSink) -> Result<()> {
