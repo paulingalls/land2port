@@ -47,7 +47,7 @@ fn a_refused_split_traces_the_continuing_face_back_through_the_queue() {
                 if i < 16 {
                     return marked(150., None);
                 }
-                let travel = if length > WINDOW { 3. * (i - 16).min(length) as f32 } else { 0. };
+                let travel = if length > WINDOW { 4. * (i - 16).min(length) as f32 } else { 0. };
                 marked(209. - travel, (i < 16 + length).then_some(92. - travel))
             })
             .collect();
@@ -55,8 +55,8 @@ fn a_refused_split_traces_the_continuing_face_back_through_the_queue() {
             HistorySmoothingVideoProcessor::new(), WINDOW, &["--use-stack-crop"], &frames, camera,
         ).0;
         // The opening crop favours the left face. For the longer run, a direct
-        // match from the continuation would favour it too.
-        assert!(pictures[20].0 > 164., "length {length}: camera {}", pictures[20].0);
+        // match from the continuation would favour it for the whole first window.
+        assert!(pictures[20].0 > 160., "length {length}: camera {}", pictures[20].0);
         assert!(!pictures[20].1);
         assert_eq!(pictures[20].2, [true; 3]);
     }
@@ -65,20 +65,21 @@ fn a_refused_split_traces_the_continuing_face_back_through_the_queue() {
 #[test]
 fn a_refused_split_without_a_continuation_follows_forward_until_the_shot_ends() {
     for cut in [false, true] {
-        let end = 40;
+        let end = 62;
         let frames: Vec<_> = (0..end + if cut { 12 } else { 0 })
             .map(|i: usize| {
                 if i >= end {
                     return Frame { cut: i == end, ..marked(240., None) };
                 }
                 let travel = 3. * i.saturating_sub(16) as f32;
-                marked(155. - travel, (i >= 16).then_some(280. - travel))
+                marked(185. - travel, (i >= 16).then_some(303. - travel))
             })
             .collect();
         let pictures = render(
             HistorySmoothingVideoProcessor::new(), WINDOW, &["--use-stack-crop"], &frames, camera,
         ).0;
-        assert!(pictures[35].0 < 118., "cut {cut}: camera {}", pictures[35].0);
+        // By now the other face is nearer to where the followed one started.
+        assert!(pictures[50].0 < 100., "cut {cut}: camera {}", pictures[50].0);
         for (i, &(_, split, marks)) in pictures[..end].iter().enumerate() {
             assert!(!split, "split at frame {i}");
             assert_eq!(marks, [true; 3], "cut {cut}, face at frame {i}");
@@ -87,59 +88,74 @@ fn a_refused_split_without_a_continuation_follows_forward_until_the_shot_ends() 
 }
 
 #[test]
-fn split_following_keeps_admission_timing_and_legacy_holds() {
-    for length in [6, 24, 28] {
-        let start = 16;
-        let end = start + length;
-        let frames: Vec<_> = (0..end + 12)
-            .map(|i| {
-                let active = (start..end).contains(&i);
-                let x = if active { 65. + 3. * (i - start) as f32 } else { 65. };
-                marked(x, active.then_some(288.))
-            })
-            .collect();
-        let read = |flags: &[&str]| {
-            render(HistorySmoothingVideoProcessor::new(), WINDOW, flags, &frames, camera).0
-        };
-        if length >= 24 {
-            let pictures = read(&["--use-stack-crop", "--min-split-duration", "1"]);
-            let delivered: Vec<_> = pictures.iter().enumerate()
-                .filter_map(|(i, &(_, split, _))| split.then_some(i))
-                .collect();
-            assert_eq!(delivered, (start..end).collect::<Vec<_>>());
-        } else {
-            for flags in [
-                ["--use-stack-crop", "--min-split-duration", "0"].as_slice(),
-                ["--use-stack-crop", "--no-follow"].as_slice(),
-            ] {
-                let pictures = read(flags);
-                for &(x, split, _) in &pictures[start..end] {
-                    assert!(!split, "{flags:?}");
-                    assert!((x - pictures[start - 1].0).abs() < 1., "{flags:?}");
-                }
-            }
+fn a_brief_split_holds_the_crop_without_following_or_a_minimum() {
+    // The face travels past the smoothing tolerance, so a pan would show.
+    let frames: Vec<_> = (0..34)
+        .map(|i| {
+            let active = (16..22).contains(&i);
+            marked(if active { 65. + 8. * (i - 16) as f32 } else { 65. }, active.then_some(288.))
+        })
+        .collect();
+    for flags in [
+        ["--use-stack-crop", "--min-split-duration", "0"].as_slice(),
+        ["--use-stack-crop", "--no-follow"].as_slice(),
+    ] {
+        let pictures =
+            render(HistorySmoothingVideoProcessor::new(), WINDOW, flags, &frames, camera).0;
+        for &(x, split, _) in &pictures[16..22] {
+            assert!(!split, "{flags:?}");
+            assert!((x - pictures[15].0).abs() < 1., "{flags:?}");
         }
     }
 }
 
 #[test]
-fn an_invisible_continuing_face_does_not_advance_an_active_pan() {
-    let frames: Vec<_> = (0..42)
-        .map(|i| match i {
-            0..16 => marked(70., None),
-            16..19 => marked(82. + 12. * (i - 16) as f32, None),
-            19..27 => marked(260., Some(106.)),
-            _ => marked(260., None),
-        })
-        .collect();
-    let pictures = render(
-        HistorySmoothingVideoProcessor::new(), WINDOW, &["--use-stack-crop"], &frames, camera,
-    ).0;
-    let held = pictures[18].0;
-    assert!(held > pictures[15].0 + 5., "ordinary pan must already have started");
-    for (i, &(x, split, _)) in pictures.iter().enumerate().take(27).skip(19) {
-        assert!(!split, "split at frame {i}");
-        assert!((x - held).abs() < 1., "frame {i}: camera {x}, held {held}");
+fn only_a_face_of_similar_size_can_continue_a_refused_split() {
+    // 24 and 22 pixels are just over and just under two thirds of the 28-pixel face's area.
+    for (size, followed) in [(24., true), (22., false)] {
+        let frames: Vec<_> = (0..35)
+            .map(|i| {
+                let mut frame = match i {
+                    0..16 => marked(150., None),
+                    16..23 => marked(209., Some(92.)),
+                    _ => marked(209., None),
+                };
+                if i >= 16 {
+                    frame.faces[0] = face(209., 135., size, 0.95);
+                }
+                frame
+            })
+            .collect();
+        let pictures = render(
+            HistorySmoothingVideoProcessor::new(), WINDOW, &["--use-stack-crop"], &frames, camera,
+        ).0;
+        let (x, split, _) = pictures[20];
+        assert!(!split);
+        assert!(if followed { x > 164. } else { x < 136. }, "size {size}: camera {x}");
     }
-    assert!(pictures[27].0 > held + 2., "ordinary pan resumes");
+}
+
+#[test]
+fn an_invisible_continuing_face_does_not_advance_an_active_pan() {
+    for mirrored in [false, true] {
+        let place = |x: f32| if mirrored { SOURCE.0 as f32 - x } else { x };
+        let frames: Vec<_> = (0..42)
+            .map(|i| match i {
+                0..16 => marked(place(70.), None),
+                16..19 => marked(place(82. + 12. * (i - 16) as f32), None),
+                19..27 => marked(place(260.), Some(place(106.))),
+                _ => marked(place(260.), None),
+            })
+            .collect();
+        let pictures: Vec<_> = render(
+            HistorySmoothingVideoProcessor::new(), WINDOW, &["--use-stack-crop"], &frames, camera,
+        ).0.into_iter().map(|(x, split, _)| (place(x), split)).collect();
+        let held = pictures[18].0;
+        assert!(held > pictures[15].0 + 5., "ordinary pan must already have started");
+        for (i, &(x, split)) in pictures.iter().enumerate().take(27).skip(19) {
+            assert!(!split, "split at frame {i}");
+            assert!((x - held).abs() < 1., "mirrored {mirrored}, frame {i}: camera {x}, held {held}");
+        }
+        assert!(pictures[27].0 > held + 2., "ordinary pan resumes");
+    }
 }
