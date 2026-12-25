@@ -14,15 +14,18 @@ set -euo pipefail
 #
 # Options are the same as deploy/run-job.sh (--object, --scale, --device, ...).
 # --min-split-duration <s> sets the minimum mid-shot split for stacked face
-# following with history smoothing (default 3). It skips an opening split if the
-# second face becomes small within the minimum. Zero disables the minimum, the
+# following with history smoothing (default 3). It can skip an opening split
+# when the four-times area rule takes effect within the minimum. The side rule
+# takes precedence when both apply. Zero disables the minimum, the
 # opening check, the hold between splits and following through refused splits.
 # A longer smooth duration takes precedence for mid-shot admission. Each extra look-ahead frame uses
 # width x height x 3 bytes, with no cap.
+# With stacked face following, the smaller of two layout faces is omitted if
+# it is under one third as wide as tall and within 0.2% of the source width of either side.
 # Use the same input file and options for every run you intend to compare.
 
 usage() {
-    sed -n '4,21p' "$0"
+    sed -n '4,25p' "$0"
     exit 1
 }
 

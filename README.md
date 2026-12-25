@@ -123,7 +123,7 @@ cargo run --release -- \
 - `--use-stack-crop` enables stacked layouts for two, three or four subjects.
 - `--smooth-percentage <FLOAT>`: Smoothing threshold percentage (default: `7.5`)
 - `--smooth-duration <FLOAT>`: Smoothing duration in seconds (default: `1.0`)
-- `--min-split-duration <SECONDS>` sets the minimum mid-shot split duration for stacked face following with history smoothing (default `3.0`). It skips a change between splits when the first split returns within the minimum and skips an opening split when the second face becomes small within the minimum.
+- `--min-split-duration <SECONDS>` sets the minimum mid-shot split duration for stacked face following with history smoothing (default `3.0`). It skips a change between splits when the first split returns within the minimum and can skip an opening split when the four-times area rule takes effect within the minimum.
 - `--use-simple-smoothing`: Use simple smoothing instead of history smoothing
 
 #### Cut Detection Options
@@ -200,9 +200,10 @@ Based on the number of detected objects, the tool calculates optimal crop areas:
 - **1 object**: Crop centered on the detected object
 - **2 objects**
   - With stacking and face following enabled, frame only the larger face if its area is at least four times the smaller face's area. This can leave a distant second person out of the crop. In 11 of 12 logged shots with a typical ratio of at least 4:1, the smaller face was in the background.
+  - For that same pair, use only the larger face if the smaller is less than a third as wide as it is tall and lies within 0.2% of the source width of either side. This leaves a person mostly outside the picture out of the layout. Across 134 logs, observed width-to-height ratios for side faces included 0.16, 0.18 and 0.28, then 0.40 and above. Whole faces are near 0.7.
   - If objects are close: Single crop containing both
   - If objects are far apart: Two stacked crops (when `--use-stack-crop` is enabled)
-- **3 objects** stay together when they fit in a single crop. With stacking enabled, spread-out faces use a split arrangement chosen for the shot. With face following on, layout drops the smallest of exactly three faces if the second-largest has at least six times its area. The two-face rule then applies to the remaining pair.
+- **3 objects** stay together when they fit in a single crop. With stacking enabled, spread-out faces use a split arrangement chosen for the shot. With face following on, layout drops the smallest of exactly three faces if the second-largest has at least six times its area. Both two-face rules then apply to the remaining pair.
 - **4 objects** stay together if they fit in a single crop. Otherwise, `--use-stack-crop` places the left pair on top and the right pair below when each pair fits in its own 9:8 crop.
 - **5 or more objects**, or four without a viable stack, use a single crop. It frames the group when possible, follows a subject with at least 1.5 times the area of every other subject, and otherwise centers on the frame.
 
@@ -226,11 +227,12 @@ Lasting changes arrive on their usual frame. This check adds no buffering.
 History smoothing also holds an existing split through face-size threshold
 crossings shorter than a quarter of the smoothing window. Simple smoothing
 and `--smooth-duration 0` choose the layout per frame.
-If the second face becomes small for long enough to confirm a single layout
-within `--min-split-duration`, history smoothing opens the shot on the larger
-face. The split stays if that face grows back within the smoothing window, or
-shrinks too late in the minimum to tell. A split can still open when the second
-person leaves or their face is lost.
+If the four-times area rule holds long enough to confirm a single layout within
+`--min-split-duration`, history smoothing opens the shot on the larger face.
+The split stays if that face grows back within the smoothing window or shrinks
+too late to confirm. When both rules apply, the side rule takes precedence and
+can preserve the opening split as a person walks out of frame. A split can still
+open when the second person leaves or their face is lost.
 During a refused split, the single crop pans with the continuing subject while
 their face overlaps the crop. It stays put if the shot returns to that crop
 within a second and the subject's face centre stays inside. A second person can leave the picture during that

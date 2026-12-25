@@ -45,8 +45,12 @@ are laid out as two if the second-largest has at least six times the smallest's
 area. For exactly two faces, including that remaining pair, layout uses only the
 larger when it has at least four times the smaller's area. This can leave out a
 distant second person. At a typical ratio of 4:1 or higher, 11 of 12 logged shots
-had a background second face. History smoothing holds an existing split through
-ratio crossings shorter than a quarter of its window. Simple smoothing and
+had a background second face. For the same pair, layout uses only the larger
+when the smaller is under a third as wide as tall and within 0.2% of the source
+width of either side, leaving out a person mostly outside the picture. Across
+134 logs, side faces had width-to-height ratios of 0.16, 0.18 and 0.28, then
+0.40 and above. Whole faces are near 0.7. History smoothing holds an existing
+split through ratio crossings shorter than a quarter of its window. Simple smoothing and
 `--smooth-duration 0` choose layout per frame. With history smoothing, stacking
 and face following, `--min-split-duration` (default 3 seconds) checks mid-shot split
 admission beyond the smoothing window. It skips a change between splits when the
@@ -54,9 +58,11 @@ first split returns within the minimum. A refused split can pan with the
 continuing subject while their face overlaps the single crop. It holds when the
 shot returns to that crop within a second and their face centre stays inside.
 History opens on the larger face if the split would end within the minimum
-because the second face becomes small and does not grow back within the
-smoothing window. If the look-ahead ends before that is known, the split stays. Zero disables the minimum, the hold
-between splits, the opening-split check and following through refused splits.
+under the four-times area rule and the second face does not grow back within
+the smoothing window. The side rule takes precedence when both apply and can
+preserve the opening split during a walk-out. If the look-ahead ends before
+the area change is confirmed, the split stays. Zero disables the minimum, the
+hold between splits, the opening-split check and following through refused splits.
 A longer smoothing window takes precedence. Extra look-ahead buffers RGB
 frames at about `width × height × 3` bytes each, with no cap →
 `image::create_cropped_image` renders →
