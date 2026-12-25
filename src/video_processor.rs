@@ -79,7 +79,7 @@ fn render_frame(
     let mut latest = target.resolve(
         layout_objects, is_graphic, is_cut, img, args, timing.frame_rate, history_window,
     )?;
-    latest.small_second = objects.len() > 1 && layout_objects.len() == 1
+    latest.small_second = reduced_faces.as_ref().is_some_and(|faces| faces.dropped_by_area())
         && matches!(latest.crop, crop::CropResult::Single(_));
     processor.print_debug_info(objects, &latest.crop, is_graphic);
 
