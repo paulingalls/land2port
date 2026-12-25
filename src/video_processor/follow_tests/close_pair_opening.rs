@@ -54,8 +54,13 @@ fn the_opening_split_stays_when_a_held_pair_crop_cannot_be_confirmed() {
             *face = face.clone().with_name("car");
         }
     }
-    let mut moves = ordinary.clone();
-    moves[settles - 1] = scene(vec![face(91., 90., 16., 0.95), face(214., 90., 20., 0.95)]);
+    // The wider face keeps three quarters, but loses over a quarter of the narrower width.
+    let mut moves_right = ordinary.clone();
+    moves_right[settles - 1] = scene(vec![face(91., 90., 16., 0.95), face(212., 90., 20., 0.95)]);
+    let mut moves_left = ordinary.clone();
+    moves_left[settles - 1] = scene(vec![face(87., 90., 20., 0.95), face(209., 90., 16., 0.95)]);
+    let mut fits_elsewhere = ordinary.clone();
+    fits_elsewhere[4..6].fill(pair(113., 225.));
     let mut leaves = ordinary.clone();
     for frame in &mut leaves[settles - 1..settles + 2] {
         frame.faces.pop();
@@ -69,7 +74,9 @@ fn the_opening_split_stays_when_a_held_pair_crop_cannot_be_confirmed() {
     let late = closes_at(21, 35);
     let unchanged = vec![pair(90., 210.); 26];
     for (label, frames, window, flags) in [
-        ("moves beyond a quarter", &moves, WINDOW, &[][..]),
+        ("right beyond a quarter", &moves_right, WINDOW, &[][..]),
+        ("left beyond a quarter", &moves_left, WINDOW, &[][..]),
+        ("clipped in a brief fit", &fits_elsewhere, WINDOW, &[][..]),
         ("second person leaves", &leaves, WINDOW, &[][..]),
         ("third layout face", &group, WINDOW, &[][..]),
         ("graphic", &graphic, WINDOW, &["--prioritize-text"][..]),
@@ -116,6 +123,31 @@ fn the_quarter_limit_is_inclusive_and_ends_when_a_short_shot_settles() {
     )
     .0;
     assert!(split.iter().all(|&split| !split));
+}
+
+#[test]
+fn the_held_crop_lasts_exactly_until_the_pair_settles_elsewhere() {
+    let settles = 10;
+    // The short shot ends before a full window confirms the settled pair.
+    for length in [settles + 2, 40] {
+        let mut frames = vec![pair(90., 210.); length];
+        frames[settles..].fill(pair(130., 240.));
+        let centres = render(
+            HistorySmoothingVideoProcessor::new(),
+            WINDOW,
+            &["--use-stack-crop"],
+            &frames,
+            |picture| picture.camera(SOURCE.0),
+        )
+        .0;
+        assert!(
+            centres[..settles].iter().all(|x| (x - 150.).abs() <= 2.),
+            "{length} frames: {centres:?}"
+        );
+        if let Some(centre) = centres.get(settles + 4) {
+            assert!(*centre > 160., "still held: {centres:?}");
+        }
+    }
 }
 
 #[test]

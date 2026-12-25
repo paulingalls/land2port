@@ -103,6 +103,12 @@ fn a_face_that_would_show_twice_has_one_whole_pane_in_every_mode() {
             assert_each_face_once(panes, &faces);
             let zoomed = panes[usize::from(mirrored)];
             assert!((zoomed[1] - zoomed[0] - 145.).abs() < 4., "{panes:?}");
+            let centred = panes[usize::from(!mirrored)];
+            let face_centre = faces[usize::from(!mirrored)].cx();
+            assert!(
+                ((centred[0] + centred[1]) / 2. - face_centre).abs() < 4.,
+                "{panes:?}"
+            );
             for ([left, right], marker_rows) in panes.into_iter().zip(marker_rows) {
                 let [first, second] = marker_rows.as_slice() else {
                     panic!("expected two vertical markers per pane: {marker_rows:?}");
@@ -226,25 +232,30 @@ fn panes_can_separate_at_sixty_percent_and_at_the_source_edges() {
         box_face(5., 75., 30., 30.),
         box_face(99.2, 75., 65.8, 30.),
     ]);
-    let top = scene(vec![
-        box_face(10., 0., 20., 20.),
-        box_face(149., 0., 20., 20.),
-    ]);
-    let bottom = scene(vec![
-        box_face(10., 160., 20., 20.),
-        box_face(149., 160., 20., 20.),
-    ]);
-    for (frame, width) in [(limit, 96.), (top, 145.), (bottom, 145.)] {
-        let panes = render(
+    let at_edge = |y| {
+        let mut frame = scene(vec![face(20., y, 20., 0.95), face(159., y, 20., 0.95)]);
+        frame.marks.extend([(20., y, 250), (159., y, 250)]);
+        frame
+    };
+    for (frame, width, markers) in [
+        (limit, 96., 0),
+        (at_edge(10.), 145., 1),
+        (at_edge(170.), 145., 1),
+    ] {
+        let (panes, marker_rows) = render(
             SimpleSmoothingVideoProcessor::new(),
             0,
             &["--use-stack-crop"],
             std::slice::from_ref(&frame),
-            columns,
+            |picture| (columns(picture), pane_marker_rows(picture)),
         )
-        .0[0];
+        .0
+        .remove(0);
         assert_each_face_once(panes, &frame.faces);
         assert!((panes[0][1] - panes[0][0] - width).abs() < 4., "{panes:?}");
+        for rows in marker_rows {
+            assert_eq!(rows.len(), markers, "face missing from its pane: {rows:?}");
+        }
     }
 }
 

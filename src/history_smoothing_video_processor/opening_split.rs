@@ -41,14 +41,16 @@ impl HistorySmoothingVideoProcessor {
             .iter()
             .chain(self.waiting.iter().map(|(frame, _)| frame));
         for (index, frame) in frames.take(horizon).enumerate() {
-            if frame.object_count != 2 || matches!(frame.crop, CropResult::Resize(_)) {
+            // A graphic counts no objects.
+            if frame.object_count != 2 {
                 return None;
             }
             let [a, b] = frame.objects.as_slice() else {
                 return None;
             };
             let bounds = crop::calculate_bounding_box(&[a, b]);
-            let fits = matches!(frame.crop, CropResult::Single(_)) && bounds.width <= held.width;
+            // Two faces can also get a single crop that shows only the larger one.
+            let fits = bounds.width <= held.width;
             run = if fits { run + 1 } else { 0 };
             let start = index + 1 - run;
             // Clipping during a fitting run only matters if that run breaks.
