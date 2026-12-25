@@ -231,7 +231,8 @@ If the four-times area rule holds long enough to confirm a single layout within
 `--min-split-duration`, history smoothing opens the shot on the larger face.
 The split stays if that face grows back within the smoothing window or shrinks
 too late to confirm. When both rules apply, the side rule takes precedence and
-can preserve the opening split as a person walks out of frame.
+can preserve the opening split as a person walks out of frame. A split can still
+open when the second person leaves or their face is lost.
 During a refused split, the single crop pans with the continuing subject while
 their face overlaps the crop. It stays put if the shot returns to that crop
 within a second and the subject's face centre stays inside. A second person can leave the picture during that

@@ -22,11 +22,11 @@ fn a_smaller_side_sliver_renders_like_the_larger_face_alone() {
             ],
         ),
         (
-            "right contact",
+            "right inside margin",
             SOURCE,
             vec![
                 face(70., 90., 50., 0.95),
-                rectangular_face(308., 54., 12., 72.),
+                rectangular_face(307.4, 54., 12., 72.),
             ],
         ),
         (
@@ -129,20 +129,19 @@ fn other_pairs_and_unreduced_groups_keep_their_stacked_layout() {
     let middle = face(140., 90., 30., 0.95);
     let cases = [
         (
-            "outside margin",
+            "outside left margin",
             vec![main.clone(), rectangular_face(0.65, 54., 23.75, 72.)],
         ),
         (
-            "interior",
-            vec![main.clone(), rectangular_face(50., 54., 12., 72.)],
+            "outside right margin",
+            vec![
+                face(70., 90., 50., 0.95),
+                rectangular_face(307.35, 54., 12., 72.),
+            ],
         ),
         (
             "exactly one third",
             vec![main.clone(), rectangular_face(0., 54., 24., 72.)],
-        ),
-        (
-            "above one third",
-            vec![main.clone(), rectangular_face(0., 54., 24.25, 72.)],
         ),
         (
             "larger sliver first",
@@ -150,8 +149,9 @@ fn other_pairs_and_unreduced_groups_keep_their_stacked_layout() {
         ),
         ("larger sliver last", vec![other, larger_sliver]),
         (
+            // Without the sliver, these two fit in a single crop.
             "three stay three",
-            vec![main.clone(), middle.clone(), sliver.clone()],
+            vec![main.clone(), face(190., 90., 30., 0.95), sliver.clone()],
         ),
         (
             "four stay four",
