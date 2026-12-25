@@ -70,7 +70,7 @@ fn render_frame(
     timing: SmoothingTiming,
 ) -> Result<()> {
     let reduced_faces = if args.use_stack_crop && crate::followed_faces::enabled(args) {
-        crop::layout_faces(objects)
+        crop::layout_faces(objects, img.width())
     } else {
         None
     };
