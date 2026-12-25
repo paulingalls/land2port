@@ -51,11 +51,18 @@ impl HistorySmoothingVideoProcessor {
             let fits = matches!(frame.crop, CropResult::Single(_)) && bounds.width <= held.width;
             run = if fits { run + 1 } else { 0 };
             let start = index + 1 - run;
+            // Clipping during a fitting run only matters if that run breaks.
             if last_clipped.is_some_and(|clipped| clipped < start) {
                 return None;
             }
             let quarter = a.width().min(b.width()) / 4.;
-            if left - bounds.x > quarter || bounds.x + bounds.width - right > quarter {
+            if left - bounds.x > quarter
+                || bounds.x + bounds.width - right > quarter
+                || [a, b].iter().any(|face| {
+                    let visible = face.xmax().min(right) - face.xmin().max(left);
+                    visible < face.width() * 0.75
+                })
+            {
                 last_clipped = Some(index);
             }
             if run > window {
