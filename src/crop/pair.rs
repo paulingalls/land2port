@@ -90,3 +90,72 @@ pub fn calculate_two_heads_crop(
 pub(crate) fn centre_on_pair(bounds: &CropArea, width: f32, height: f32) -> CropArea {
     make_single_crop_centered(center_x_of_bbox(bounds), width, height)
 }
+
+pub(crate) fn separate_pair(
+    left_pane: &CropArea,
+    right_pane: &CropArea,
+    faces: [&Hbb; 2],
+    width: f32,
+    height: f32,
+) -> Option<CropResult> {
+    if !faces
+        .iter()
+        .any(|face| mostly_shown(left_pane, face) && mostly_shown(right_pane, face))
+    {
+        return None;
+    }
+    let [left, right] = if faces[0].cx() <= faces[1].cx() {
+        faces
+    } else {
+        [faces[1], faces[0]]
+    };
+    let gap = right.xmin() - left.xmax();
+    if gap <= 0. {
+        return None;
+    }
+    let inset = (gap * 0.05).min(width * 0.01);
+    let full_width = left_pane.width;
+    Some(CropResult::Stacked(
+        separated_pane(left, full_width, 0., right.xmin() - inset, height)?,
+        separated_pane(right, full_width, left.xmax() + inset, width, height)?,
+    ))
+}
+
+fn mostly_shown(pane: &CropArea, face: &Hbb) -> bool {
+    let horizontal = face.xmax().min(pane.x + pane.width) - face.xmin().max(pane.x);
+    let vertical = face.ymax().min(pane.y + pane.height) - face.ymin().max(pane.y);
+    vertical > 0. && horizontal > face.width() / 2.
+}
+
+fn separated_pane(
+    face: &Hbb,
+    full_width: f32,
+    low: f32,
+    high: f32,
+    frame_height: f32,
+) -> Option<CropArea> {
+    let width = full_width.min(high - low);
+    let height = width * (8. / 9.);
+    if width < full_width * 0.6
+        || height > frame_height
+        || face.width() >= width * 0.7
+        || face.height() >= height * 0.8
+    {
+        return None;
+    }
+
+    // Use the source pixel dimensions for containment because the renderer truncates.
+    let pixel_width = width.floor();
+    let pixel_height = height.floor();
+    let min_x = low.max(face.xmax() - pixel_width).ceil();
+    let max_x = (high - pixel_width).min(face.xmin()).floor();
+    if min_x > max_x || face.ymin() < 0. || face.ymax() > frame_height {
+        return None;
+    }
+    let x = (face.cx() - pixel_width / 2.).round().clamp(min_x, max_x);
+    let default_y = (frame_height - pixel_height) / 2.;
+    let y = vertical_y_for_heads(&[face], default_y, frame_height, pixel_height)
+        .ceil()
+        .min(face.ymin().floor());
+    Some(CropArea::new(x, y, width, height))
+}

@@ -119,7 +119,7 @@ impl ShotTarget {
         self.frame += 1;
         let (width, height) = (image.width() as f32, image.height() as f32);
         let centre = crop::calculate_no_heads_crop(width, height, false);
-        let calculated = if args.prioritize_text && is_graphic {
+        let mut calculated = if args.prioritize_text && is_graphic {
             crop::calculate_no_heads_crop(width, height, true)
         } else {
             crop::calculate_crop_for_shot(
@@ -131,6 +131,14 @@ impl ShotTarget {
                 &mut self.three_heads,
             )?
         };
+        if args.use_stack_crop
+            && crate::followed_faces::enabled(args)
+            && let [left, right] = objects
+            && let CropResult::Stacked(top, bottom) = &calculated
+            && let Some(separated) = crop::separate_pair(top, bottom, [left, right], width, height)
+        {
+            calculated = separated;
+        }
         let graphic = matches!(calculated, CropResult::Resize(_));
         let horizon = (frame_rate * 0.25).ceil() as usize;
         let absence = (frame_rate * 0.5).ceil() as usize;
