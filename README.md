@@ -123,7 +123,7 @@ cargo run --release -- \
 - `--use-stack-crop` enables stacked layouts for two, three or four subjects.
 - `--smooth-percentage <FLOAT>`: Smoothing threshold percentage (default: `7.5`)
 - `--smooth-duration <FLOAT>`: Smoothing duration in seconds (default: `1.0`)
-- `--min-split-duration <SECONDS>` sets the minimum mid-shot split duration for stacked face following with history smoothing (default `3.0`). It skips a change between splits when the first split returns within the minimum and can skip an opening split when the four-times area rule takes effect within the minimum.
+- `--min-split-duration <SECONDS>` sets the minimum mid-shot split duration for stacked face following with history smoothing (default `3.0`). It skips a change between splits when the first split returns within the minimum and can skip an opening split under the pair or four-times area rules below.
 - `--use-simple-smoothing`: Use simple smoothing instead of history smoothing
 
 #### Cut Detection Options
@@ -202,8 +202,8 @@ Based on the number of detected objects, the tool calculates optimal crop areas:
   - With stacking and face following enabled, frame only the larger face if its area is at least four times the smaller face's area. This can leave a distant second person out of the crop. In 11 of 12 logged shots with a typical ratio of at least 4:1, the smaller face was in the background.
   - For that same pair, use only the larger face if the smaller is less than a third as wide as it is tall and lies within 0.2% of the source width of either side. This leaves a person mostly outside the picture out of the layout. Across 134 logs, observed width-to-height ratios for side faces included 0.16, 0.18 and 0.28, then 0.40 and above. Whole faces are near 0.7.
   - If objects are close: Single crop containing both
-  - If objects are far apart: Two stacked crops (when `--use-stack-crop` is enabled)
-- **3 objects** stay together when they fit in a single crop. With stacking enabled, spread-out faces use a split arrangement chosen for the shot. With face following on, layout drops the smallest of exactly three faces if the second-largest has at least six times its area. Both two-face rules then apply to the remaining pair.
+  - If objects are far apart: Two stacked crops (when `--use-stack-crop` is enabled). With face following on, if more than half of either face's width shows in both panes, each pane frames its own face clear of the other. Narrowing a pane zooms it in and keeps its 9:8 shape. The original split stays if either pane needs less than 60% of its full width or either face fits too tightly. This applies in every smoothing mode, including with a zero minimum.
+- **3 objects** stay together when they fit in a single crop. With stacking enabled, spread-out faces use a split arrangement chosen for the shot. With face following on, layout drops the smallest of exactly three faces if the second-largest has at least six times its area. The two-face rules then apply to the remaining pair.
 - **4 objects** stay together if they fit in a single crop. Otherwise, `--use-stack-crop` places the left pair on top and the right pair below when each pair fits in its own 9:8 crop.
 - **5 or more objects**, or four without a viable stack, use a single crop. It frames the group when possible, follows a subject with at least 1.5 times the area of every other subject, and otherwise centers on the frame.
 
@@ -227,6 +227,14 @@ Lasting changes arrive on their usual frame. This check adds no buffering.
 History smoothing also holds an existing split through face-size threshold
 crossings shorter than a quarter of the smoothing window. Simple smoothing
 and `--smooth-duration 0` choose the layout per frame.
+With stacking and face following, an opening split of two layout faces can use
+one fixed crop centred on the pair. The look-ahead must confirm that both faces
+settle into one crop within `--min-split-duration`, and each side of the fixed
+crop can clip at most a quarter of the narrower face's width until they settle.
+At least three quarters of each face must stay visible throughout that hold.
+The split opens as usual if the face count changes before settling or the fit
+cannot be confirmed. This opening decision precedes pane separation.
+
 If the four-times area rule holds long enough to confirm a single layout within
 `--min-split-duration`, history smoothing opens the shot on the larger face.
 The split stays if that face grows back within the smoothing window or shrinks

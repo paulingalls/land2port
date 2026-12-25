@@ -49,6 +49,9 @@ pub struct Args {
     /// Can skip an opening split when the four-times area rule takes effect
     /// within the minimum. The side rule takes precedence when both apply and
     /// can preserve the opening split as a person walks out of frame.
+    /// An opening split of two layout faces can use one fixed crop centred on the
+    /// pair if both settle into one crop within the minimum and each side clips
+    /// at most a quarter of the narrower face's width until then.
     /// During a refused split, follows the continuing subject while their face
     /// is partly in the single crop. Zero disables the minimum, the hold between
     /// splits, the opening-split check and following through refused splits.
@@ -101,6 +104,10 @@ pub struct Args {
     /// This leaves out a person mostly outside the picture. Across 134 logs, side
     /// face width-to-height ratios included 0.16, 0.18 and 0.28, then 0.40 and
     /// above. Whole faces are near 0.7.
+    /// In every smoothing mode, if more than half of a face's width shows in
+    /// both panes of a two-face split, each pane frames its own face. A pane can
+    /// zoom in at 9:8 to exclude the other face. The original split stays if a
+    /// pane would be under 60% of its full width or a face would fit too tightly.
     /// History smoothing holds a split through crossings shorter than a quarter of
     /// its window. Simple smoothing and --smooth-duration 0 choose layout per frame.
     #[argh(switch)]
