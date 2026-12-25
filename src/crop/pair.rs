@@ -18,12 +18,7 @@ pub fn calculate_two_heads_crop(
     // Check if the width of the bounding box is less than or equal to 3/4 of the frame height
     if bbox.width <= frame_height * 0.75 {
         // Return a single crop centered on the bounding box
-        let center_x = center_x_of_bbox(&bbox);
-        CropResult::Single(make_single_crop_centered(
-            center_x,
-            frame_width,
-            frame_height,
-        ))
+        CropResult::Single(centre_on_pair(&bbox, frame_width, frame_height))
     } else if use_stack_crop {
         // Return two crops with specific dimensions and positions
         let (crop_width, crop_height, default_y) = half_stack_dims(frame_width, frame_height);
@@ -90,4 +85,8 @@ pub fn calculate_two_heads_crop(
     } else {
         calculate_crop_from_largest_head(frame_width, frame_height, &[head1, head2])
     }
+}
+
+pub(crate) fn centre_on_pair(bounds: &CropArea, width: f32, height: f32) -> CropArea {
+    make_single_crop_centered(center_x_of_bbox(bounds), width, height)
 }

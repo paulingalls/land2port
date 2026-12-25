@@ -3,6 +3,7 @@ use usls::Hbb;
 
 mod pair;
 pub use pair::calculate_two_heads_crop;
+pub(crate) use pair::centre_on_pair;
 mod small_faces;
 mod stacked_panes;
 

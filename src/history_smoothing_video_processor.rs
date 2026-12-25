@@ -21,6 +21,7 @@ pub struct HistorySmoothingVideoProcessor {
     history: CropHistory,
     waiting: VecDeque<(FrameData, ResolvedTarget)>,
     extra_lookahead: usize,
+    opening_pair_until: usize,
     departure_start: Option<usize>,
     last_emitted_target: Option<CropArea>,
     emitted: usize,
@@ -35,6 +36,9 @@ impl HistorySmoothingVideoProcessor {
     }
 
     fn next_crop(&mut self, timing: SmoothingTiming, args: &Args) -> CropResult {
+        if self.emitted < self.opening_pair_until {
+            return self.camera.as_ref().expect("opening pair crop").clone();
+        }
         let threshold = args.smooth_percentage;
         let frames = &self.history;
         let frame = &frames[0];
