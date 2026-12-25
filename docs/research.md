@@ -188,6 +188,15 @@ width visible in both panes can frame each face separately. A pane can zoom in
 at 9:8 to exclude the other face. If either pane needs less than 60% of its full
 width, or a face fails to fit comfortably, the original split stays.
 
+On 21 clips the two rules changed the picture in two, the ones they were made for.
+In `couch-podcast-n` two opening splits of 0.1 and 0.4 seconds are gone. In
+`couch-podcast-f` one person showed in both panes for about three seconds and no longer
+does; the other person's pane is zoomed in by about a fifth. Nine of the clips came from
+passages chosen before viewing. None of them changed, so neither rule has been seen
+working on untuned footage. An older brief opening split of about 0.8 seconds in
+`interview-e` remains. `docs/measurements/close-pair-splits.tsv` compares 0.8.2
+(0bd48db) with these rules.
+
 ### Rejected: planning each shot as a whole
 
 A prototype read a whole shot, tracked the people and picked one layout for it. The
