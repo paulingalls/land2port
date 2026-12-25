@@ -136,6 +136,14 @@ width-to-height ratios included 0.16, 0.18 and 0.28, then 0.40 and above. Whole
 faces are near 0.7. The margin allows for detections that stop just short of
 the side.
 
+In a 71-second couch podcast with a cut-off second face, frames asking for a split
+fell from 909 to 2. Of 16 one-minute passages chosen before viewing, the logs of
+0.8.1 met the rule in three. In two the framing changed: one bad split ended earlier,
+and one split began a frame later. The three-person podcast was unchanged. The rule
+does not cover a main person who shows in both panes because a second, mostly visible
+face sits close by; that remained for about two seconds in `couch-podcast-f`.
+`docs/measurements/edge-cut-face.tsv` compares 0.8.1 (02bcc7b) with this rule.
+
 On 16 passages chosen before viewing, the two-face rule met a face small enough in
 eight. In sampled frames most of those looked the same or better. Two were mixed. In
 `museum-visitor` the crop stays with the larger face as it leaves and shows an empty

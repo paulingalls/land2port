@@ -1,0 +1,11 @@
+clip	tuned	frames	split_requests_before	split_requests_after	frames_changed
+couch-podcast-a	yes	1782	909	2	918
+couch-podcast-b	yes	1194	60	0	213
+couch-podcast-c	yes	1661	71	0	171
+couch-podcast-d	yes	1445	13	0	0
+statue	yes	500	138	129	161
+podcast-three	yes	2990	2990	2990	0
+couch-podcast-e	no	1500	127	63	0
+couch-podcast-f	no	1500	89	79	58
+group-close	no	1799	1766	1766	0
+studio-remote-guest	no	1800	607	606	247
