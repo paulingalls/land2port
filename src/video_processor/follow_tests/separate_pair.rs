@@ -260,6 +260,33 @@ fn panes_can_separate_at_sixty_percent_and_at_the_source_edges() {
 }
 
 #[test]
+fn faces_detected_just_past_the_source_edge_still_get_separate_panes() {
+    // Detections of a cut-off face can end a pixel or two outside the source.
+    let middle = |y| box_face(149., y, 20., 20.);
+    let mirrored = box_face(151., 80., 20., 20.);
+    for (side, faces, inside) in [
+        ("left", [box_face(-1.5, 80., 20., 20.), middle(80.)], box_face(0., 80., 18.5, 20.)),
+        ("right", [box_face(301.5, 80., 20., 20.), mirrored], box_face(301.5, 80., 18.5, 20.)),
+        ("top", [box_face(10., -1.5, 20., 20.), middle(1.)], box_face(10., 0., 20., 18.5)),
+        ("bottom", [box_face(10., 161.5, 20., 20.), middle(159.)], box_face(10., 161.5, 20., 18.5)),
+    ] {
+        let panes = render(
+            SimpleSmoothingVideoProcessor::new(),
+            0,
+            &["--use-stack-crop"],
+            &[scene(faces.to_vec())],
+            columns,
+        )
+        .0
+        .remove(0);
+        println!("{side}: {panes:?}");
+        let mut visible = [inside, faces[1].clone()];
+        visible.sort_by(|a, b| a.cx().total_cmp(&b.cx()));
+        assert_each_face_once(panes, &visible);
+    }
+}
+
+#[test]
 fn only_stacked_followed_layout_pairs_get_separate_panes() {
     let base = pair(149.);
     let without_following = |frame: &Frame, extra| {

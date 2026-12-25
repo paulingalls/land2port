@@ -98,6 +98,15 @@ pub(crate) fn separate_pair(
     width: f32,
     height: f32,
 ) -> Option<CropResult> {
+    // A detection can end just past the source, where no pane reaches.
+    let faces = faces.map(|face| {
+        Hbb::from_xyxy(
+            face.xmin().max(0.),
+            face.ymin().max(0.),
+            face.xmax().min(width),
+            face.ymax().min(height),
+        )
+    });
     if !faces
         .iter()
         .any(|face| mostly_shown(left_pane, face) && mostly_shown(right_pane, face))
@@ -105,9 +114,9 @@ pub(crate) fn separate_pair(
         return None;
     }
     let [left, right] = if faces[0].cx() <= faces[1].cx() {
-        faces
+        [&faces[0], &faces[1]]
     } else {
-        [faces[1], faces[0]]
+        [&faces[1], &faces[0]]
     };
     let gap = right.xmin() - left.xmax();
     if gap <= 0. {
@@ -149,7 +158,7 @@ fn separated_pane(
     let pixel_height = height.floor();
     let min_x = low.max(face.xmax() - pixel_width).ceil();
     let max_x = (high - pixel_width).min(face.xmin()).floor();
-    if min_x > max_x || face.ymin() < 0. || face.ymax() > frame_height {
+    if min_x > max_x {
         return None;
     }
     let x = (face.cx() - pixel_width / 2.).round().clamp(min_x, max_x);
