@@ -16,16 +16,21 @@ set -euo pipefail
 # --min-split-duration <s> sets the minimum mid-shot split for stacked face
 # following with history smoothing (default 3). It can skip an opening split
 # when the four-times area rule takes effect within the minimum. The side rule
-# takes precedence when both apply. Zero disables the minimum, the
+# takes precedence when both apply. A pair that settles within the minimum can
+# open on one fixed crop with at most a quarter of the narrower face clipped
+# per side until settling. Zero disables the minimum, the
 # opening check, the hold between splits and following through refused splits.
 # A longer smooth duration takes precedence for mid-shot admission. Each extra look-ahead frame uses
 # width x height x 3 bytes, with no cap.
 # With stacked face following, the smaller of two layout faces is omitted if
 # it is under one third as wide as tall and within 0.2% of the source width of either side.
+# If over half a face shows in both panes, separate them in any smoothing mode,
+# zooming at 9:8 if needed. Keep the original split if a pane needs under 60% of
+# its width or a face fits too tightly.
 # Use the same input file and options for every run you intend to compare.
 
 usage() {
-    sed -n '4,25p' "$0"
+    sed -n '4,30p' "$0"
     exit 1
 }
 

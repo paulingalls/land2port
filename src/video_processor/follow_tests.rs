@@ -5,9 +5,11 @@ use crate::simple_smoothing_video_processor::SimpleSmoothingVideoProcessor;
 use usls::Hbb;
 
 mod body;
+mod close_pair_opening;
 mod edge_cut;
 mod opening_split;
 mod refused_split;
+mod separate_pair;
 mod small_second;
 mod small_third;
 mod split;

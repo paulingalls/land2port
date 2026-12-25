@@ -57,12 +57,21 @@ admission beyond the smoothing window. It skips a change between splits when the
 first split returns within the minimum. A refused split can pan with the
 continuing subject while their face overlaps the single crop. It holds when the
 shot returns to that crop within a second and their face centre stays inside.
+History can also open on one fixed crop centred on two layout faces when they
+settle into a single crop within the minimum. Each side may clip up to a quarter
+of the narrower face's width until they settle. A change in face count or an
+unconfirmed fit keeps the split.
 History opens on the larger face if the split would end within the minimum
 under the four-times area rule and the second face does not grow back within
 the smoothing window. The side rule takes precedence when both apply and can
 preserve the opening split during a walk-out. If the look-ahead ends before
 the area change is confirmed, the split stays. Zero disables the minimum, the
 hold between splits, the opening-split check and following through refused splits.
+A two-face split with stacking and face following separates the faces in any
+smoothing mode if more than half of a face's width shows in both panes. A pane
+zooms in at 9:8 as needed. The original split stays if a pane needs less than
+60% of its full width or a face fits too tightly. The opening crop decision
+takes precedence over pane separation.
 A longer smoothing window takes precedence. Extra look-ahead buffers RGB
 frames at about `width × height × 3` bytes each, with no cap →
 `image::create_cropped_image` renders →

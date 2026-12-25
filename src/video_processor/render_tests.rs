@@ -114,6 +114,7 @@ impl Input {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Picture<'a> {
     pixels: &'a [u8],
     width: usize,
