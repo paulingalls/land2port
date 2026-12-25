@@ -46,7 +46,9 @@ pub struct Args {
     /// minimum mid-shot split duration in seconds (default 3). Applies to
     /// history smoothing with --object face, following and --use-stack-crop.
     /// Skips a change between splits when the first split returns within the minimum.
-    /// Skips an opening split when the second face becomes small within the minimum.
+    /// Can skip an opening split when the four-times area rule takes effect
+    /// within the minimum. The side rule takes precedence when both apply and
+    /// can preserve the opening split as a person walks out of frame.
     /// During a refused split, follows the continuing subject while their face
     /// is partly in the single crop. Zero disables the minimum, the hold between
     /// splits, the opening-split check and following through refused splits.
@@ -94,6 +96,11 @@ pub struct Args {
     /// has at least four times the area. In 11 of 12 logged shots with a typical
     /// ratio of 4:1 or above, the second face was in the background. A distant
     /// second person can be left out.
+    /// For the same pair, frame only the larger if the smaller is less than a third
+    /// as wide as it is tall and within 0.2% of the source width of either side.
+    /// This leaves out a person mostly outside the picture. Across 134 logs, side
+    /// face width-to-height ratios included 0.16, 0.18 and 0.28, then 0.40 and
+    /// above. Whole faces are near 0.7.
     /// History smoothing holds a split through crossings shorter than a quarter of
     /// its window. Simple smoothing and --smooth-duration 0 choose layout per frame.
     #[argh(switch)]

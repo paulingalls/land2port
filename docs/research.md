@@ -128,6 +128,14 @@ can leave a distant second person out of the picture. History smoothing keeps an
 existing split through ratio crossings shorter than a quarter of its window.
 Simple smoothing and `--smooth-duration 0` choose the layout per frame.
 
+For the same pair, including a pair left by the small-third rule, a smaller
+face with width under a third of its height and an edge within 0.2% of the
+source width of either side is dropped from the layout. This leaves out a
+person mostly outside the picture. Across 134 saved logs, observed side-face
+width-to-height ratios included 0.16, 0.18 and 0.28, then 0.40 and above. Whole
+faces are near 0.7. The margin allows for detections that stop just short of
+the side.
+
 On 16 passages chosen before viewing, the two-face rule met a face small enough in
 eight. In sampled frames most of those looked the same or better. Two were mixed. In
 `museum-visitor` the crop stays with the larger face as it leaves and shows an empty
@@ -153,10 +161,11 @@ the return rule are marked tuned there, which leaves 16 untuned. The count means
 little where `largest_face` is `crowd`, `background` or `other` (not the person
 followed).
 
-With history smoothing, an opening split gives way to a single crop on the
-larger face when the second face becomes small for long enough to confirm the
-layout within `--min-split-duration`. A face that grows back within the smoothing
-window keeps the split, as it does mid-shot. So does one that shrinks so late in the
+History smoothing can open on the larger face when the four-times area rule
+holds long enough to confirm the layout within `--min-split-duration`. The side
+rule takes precedence when both apply and can preserve the opening split as
+a person walks out of frame. A face that grows back within the smoothing window
+keeps the split, as it does mid-shot. So does one that shrinks so late in the
 minimum that the look-ahead cannot tell. Splits that end for other reasons can
 still open a shot. A zero minimum disables the opening check.
 
