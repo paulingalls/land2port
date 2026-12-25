@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "land2port"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "anyhow",
  "argh",
