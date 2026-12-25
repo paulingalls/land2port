@@ -325,14 +325,19 @@ fn only_stacked_followed_layout_pairs_get_separate_panes() {
     let unstacked = with_layout(&base, &[]);
     assert_eq!(unstacked[0], unstacked[1]);
 
-    let mut group = base.clone();
-    for x in [220., 295.] {
-        group.faces.push(face(x, 90., 20., 0.95));
-        assert_eq!(
-            with_layout(&group, &["--use-stack-crop"]),
-            without_following(&group, &[])
-        );
-    }
+    // The middle face shows mostly, but not wholly, in both panes of the three-face split.
+    let group = scene(vec![
+        face(25., 90., 20., 0.95),
+        face(153., 90., 36., 0.95),
+        face(290., 90., 20., 0.95),
+    ]);
+    let original = without_following(&group, &[]);
+    let middle = &group.faces[1];
+    assert!(
+        original[0][1] > middle.cx() + 6. && original[1][0] < middle.cx() - 6.,
+        "{original:?}"
+    );
+    assert_eq!(with_layout(&group, &["--use-stack-crop"]), original);
 
     let mut reduced = base.clone();
     reduced.faces.push(face(270., 90., 8., 0.95));
