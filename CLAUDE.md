@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to coding agents working in this repository. `AGENTS.md` is a symlink to it.
 
 ## Commands
 
@@ -15,7 +15,7 @@ After cloning, run `sh scripts/worktree-setup.sh` once: it checks tools, install
 
 **Prerequisites:** Rust 1.92 or newer (edition 2024), ffmpeg, `OPENAI_API_KEY` (for `--add-captions`).
 
-**Notable CLI args** (full list in `cli.rs`): `--object` (face/head/person/car/...), `--device` (`cpu:0` default, `cuda:0`, `coreml`, `trt:0`), `--scale` (n/s/m/l), `--ver` (model version), `--output-filepath` (copies final video out of `runs/`), `--add-captions` (paid API), `--captions-file` (local SRT, no API), `--keep-text`/`--prioritize-text`, `--min-area-ratio` (default `0.05`; drops detections smaller than this fraction of the largest detection's area so incidental faces—e.g. on a book cover—don't inflate the object count into a subject-splitting stacked crop; `0` disables, `sports ball` exempt; see `filter_small_relative_objects` in `video_processor_utils.rs`).
+**Notable CLI args** (full list in `cli.rs`): `--object` (face/head/person/car/...), `--device` (`cpu:0` default, `cuda:0`, `coreml`, `trt:0`), `--scale` (n/s/m/l), `--ver` (model version), `--output-filepath` (copies final video out of `runs/`), `--add-captions` (paid API), `--captions-file` (local SRT or `.ass`, no API), `--keep-text`/`--prioritize-text`, `--min-area-ratio` (default `0.05`; drops detections smaller than this fraction of the largest detection's area so incidental faces—e.g. on a book cover—don't inflate the object count into a subject-splitting stacked crop; `0` disables, `sports ball` exempt; see `filter_small_relative_objects` in `video_processor_utils.rs`).
 
 ## Architecture
 
@@ -47,7 +47,7 @@ object modes other than `face` skip the joint model. See the Flow in
 - `build.rs` sets macOS `-fapple-link-rtlib` linker flag
 - `usls` from the fork `paulingalls/usls`, branch `ort-rc.15`, pinned at `fe7d79d`. Upstream `c15ad77` plus `with_model_dimension_overrides` for the static face input in `config.rs`, video-rs 0.13, and ort rc.15. The fork sends CoreML booleans as numbers until [pykeio/ort#668](https://github.com/pykeio/ort/issues/668) ships in an ort release, versions the CoreML cache by runtime to avoid incompatible partitions, and uses `PreferCPU` so macOS CPU sessions stay on CPU. `video`+`viewer` features; **device features are platform-gated** in `Cargo.toml` via `[target.'cfg(...)']` — `coreml` on macOS, `cuda`+`tensorrt` on Linux (so the Docker/Cloud Run build needs no Cargo.toml patching)
 - `video-rs` 0.13.0 from crates.io
-- `ffmpeg-next` may need pinning to match the locally installed ffmpeg (e.g. `cargo update -p ffmpeg-next --precise 8.1.0` for system ffmpeg 8.1.x), else its non-exhaustive enum matches fail to compile
+- `ffmpeg-next` may need pinning to match the locally installed ffmpeg (e.g. `cargo update -p ffmpeg-next --precise 9.1.0` for system ffmpeg 9.1.x), else its non-exhaustive enum matches fail to compile
 - Output goes to `runs/YYYYMMDD_HHMMSS_ffffff/`
 
 ## Deployment (Cloud Run GPU + TensorRT)
@@ -58,7 +58,7 @@ object modes other than `face` skip the joint model. See the Flow in
 - **`entrypoint.sh`** — symlinks `/root/.cache/usls/caches/tensorrt` → `/data/cache/tensorrt-10.13` (GCS FUSE) so the TensorRT engine cache persists across executions. The directory includes the TensorRT version because engines built by another version fail to load. Only this cache is symlinked — model downloads stay on local disk to avoid cross-device rename errors.
 - I/O is via a GCS bucket (`<project-id>-land2port`) mounted at `/data`, with `input/` and `output/` folders. Jobs read `/data/input/X.mp4` and write `--output-filepath /data/output/X.mp4`.
 
-**Workflow scripts** (each reads project/region from `gcloud config`):
+**Workflow scripts** (each reads project/region from `gcloud config`, except `deploy-gcloud-mam.sh`, which takes the project, an existing bucket and a service account as arguments):
 - `deploy-gcloud.sh [job-name]` — one-time: enable APIs, create Artifact Registry repo, build+push, create the Job with GPU + GCS volume, grant storage IAM.
 - `update-gcloud.sh [job-name]` — rebuild + push + update the Job's image (use after code changes).
 - `upload-video.sh <file>` / `download-video.sh <file>` — move videos in/out of the bucket.
