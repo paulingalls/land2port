@@ -22,8 +22,7 @@ copy: delete it.
 4. **Small files: target 300 lines, hard cap 500, tests included.** An agent
    reads one file whole. Meet the cap by moving out a second responsibility that
    changes for its own reason, never by cutting at a line count.
-   `crop.rs`, `image.rs`, `video_processor_utils.rs` and `audio.rs` already
-   exceed the cap: a change there must not grow them.
+   `crop.rs` already exceeds the cap: a change there must not grow it.
 5. **Comments carry only what a test or a name cannot**: the why, an external
    constraint, a rejected design. Restates the code or narrates history: delete.
 6. **Fail fast, fail loud.** Raise instead of returning None or empty; no
